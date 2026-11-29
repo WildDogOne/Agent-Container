@@ -260,17 +260,16 @@ flowchart LR
     end
 
     subgraph host["Host"]
-        pwd["$PWD<br/>(target project)"]
-        harnesscfg["harness state + config<br/>(e.g. ~/.claude, ~/.claude.json)"]
-        extramounts["--mount paths /<br/>EXTRA_MOUNTS"]
+        mounts["$PWD, harness state + config<br/>(e.g. ~/.claude), --mount paths"]
         allowoverride["--allow-list file"]
+        records["--proxy-logs dir,<br/>--sink records"]
         hostsock["host /var/run/docker.sock<br/>(--allow-container only)"]
         dockerd_host["Docker daemon<br/>(runc)"]
         image[("agentcontainer:NAME")]
     end
 
     subgraph ctr["Container (--rm, one per session)"]
-        pid1["entrypoint.sh (PID 1, root)"]
+        pid1["entrypoint.sh (PID 1, root):<br/>CA import, proxy-log mirror,<br/>nftables egress firewall"]
         proxy["mitmproxy<br/>127.0.0.1:3128"]
         innerdockerd["nested dockerd<br/>(--with-docker only; --allow-container<br/>mounts the host socket instead)"]
         devcmd["harness / override cmd<br/>as user dev, HOME=HOST_HOME"]
@@ -288,9 +287,7 @@ flowchart LR
     runsh -- " reads harness.conf " --> harness_dir
     runsh -- " docker run " --> dockerd_host
     dockerd_host -- " starts from image " --> pid1
-    pwd -. " bind mount rw, same path " .-> devcmd
-    harnesscfg -. " bind mount, config ro " .-> devcmd
-    extramounts -. " bind mount " .-> devcmd
+    mounts -. " bind mounts, same path,<br/>harness config ro " .-> devcmd
     allowoverride -. " ro mount, cp over allowlist " .-> proxy
     hostsock -. " bind mount " .-> devcmd
     pid1 -- " 1: start " --> proxy
@@ -298,7 +295,9 @@ flowchart LR
     pid1 -- " 3: exec setpriv (drop to dev) " --> devcmd
     devcmd -- " HTTP(S)_PROXY " --> proxy
     devcmd -- " docker CLI " --> innerdockerd
-    proxy --> internet
+    proxy -- " allowlisted hosts/ports only,<br/>nftables rejects direct egress " --> internet
+    pid1 -. " --proxy-logs: tail mirror " .-> records
+    runsh -- " --sink: after exit " --> records
 ```
 
 - **Build time:** `build.sh` builds one image per harness from `image/Dockerfile`. The
@@ -307,10 +306,13 @@ flowchart LR
   its `harness.conf`, and assembles the allowlist.
 - **Run time:** `run.sh` reads `harnesses/NAME/harness.conf` and starts a fresh `--rm`
   container with only the mounts listed below.
-- **Inside the container:** `entrypoint.sh` runs as root: it starts mitmdump (the egress
-  proxy, as its own unprivileged `agentproxy` user) and, with `--with-docker`, the
-  nested `dockerd`; then drops to the unprivileged `dev` user (no sudo) to run the
-  harness's default command or the command you gave.
+- **Inside the container:** `entrypoint.sh` runs as root: it imports any `--ca-cert`
+  roots, starts mitmdump (the egress proxy, as its own unprivileged `agentproxy` user),
+  mirrors the proxy logs out with `--proxy-logs`, starts the nested `dockerd` with
+  `--with-docker`, and installs the nftables egress firewall; then drops to the
+  unprivileged `dev` user (no sudo) to run the harness's default command or the command
+  you gave. With `--sink`, `run.sh` writes the session record on the host after the
+  container exits.
 
 ### Repository layout
 
