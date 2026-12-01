@@ -22,6 +22,6 @@ chown -R 1000:1000 /opt/hermes
 # colliding over the shared ~/.hermes rendezvous files. See hermes-session.
 cp /tmp/harness/hermes-session /usr/local/bin/hermes
 chmod 755 /usr/local/bin/hermes
-# Only /opt/hermes itself has a ready environment at this point; a session home prepares
-# its own on first launch (into ~/.hermes/installs, a few hundred MB).
+# Only /opt/hermes itself has a ready environment at this point; each session home prepares
+# its own container-local installs/ on first launch (a few hundred MB). See hermes-session.
 HERMES_HOME=/opt/hermes /opt/hermes/hermes-agent/.hermes/bin/hermes --version

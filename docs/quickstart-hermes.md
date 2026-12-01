@@ -89,9 +89,10 @@ hermescli --allow-config
 Inside the session, run `hermes setup` (or `hermes model`) to choose a provider and log
 in. `--allow-config` lets it save `~/.hermes/config.yaml` and `~/.hermes/.env`.
 
-The first launch for each home also prepares a dependency environment in
-`~/.hermes/installs` (about 670 MB), which takes a minute. It's kept on the host, so
-later sessions skip it.
+Every launch also prepares a dependency environment (about 670 MB), which takes a
+minute. It stays inside the container instead of `~/.hermes`, and each session gets a
+fresh one: Hermes executes it, so a session must not be able to plant code the host's
+native hermes would later run.
 
 ## 4. Every run after that
 
@@ -103,9 +104,9 @@ hermescli bash     # a plain shell instead
 The same commands work in PowerShell through the `hermescli` function.
 
 You can run several `hermescli` sessions at once (Hermes runs one gateway daemon
-per Hermes home, and each container gets its own private gateway inside the
-otherwise-shared `~/.hermes`). Inside a `hermescli bash` session, `hermes` is the
-same wrapper, so plain-shell sessions get a private gateway too.
+per Hermes home, and each container gets its own private gateway in a container-local
+session home instead of the shared `~/.hermes`). Inside a `hermescli bash` session,
+`hermes` is the same wrapper, so plain-shell sessions get a private gateway too.
 
 ## How a session works
 
@@ -139,8 +140,10 @@ flowchart LR
     hermes -- "HTTPS_PROXY" --> proxy --> allow --> internet
 ```
 
-- **Read-write:** your project and `~/.hermes`, which holds the login, memories,
-  sessions, logs and the per-home dependency environment.
+- **Read-write:** your project and `~/.hermes`, which holds the login, memories and
+  session transcripts. The per-session gateway, session store, logs and dependency
+  environment are kept container-local instead (Hermes executes the last one, so a
+  session must not be able to plant code for the host's native hermes).
 - **Read-only:** settings, API keys, identity (`SOUL.md`) and anything Hermes runs on
   its own: skills, hooks, plugins and scheduled jobs. Changing them needs
   `--allow-config`.

@@ -132,9 +132,11 @@ covers Nous Portal, OpenRouter, Anthropic and OpenAI; any other provider needs i
 domain in `config/allowed-domains.txt` (then rebuild) - for a self-hosted
 OpenAI-compatible server (llama.cpp, Ollama, vLLM) include the port, e.g.
 `llm.example.lan:8080`, and set `provider: custom` plus `base_url` in
-`~/.hermes/config.yaml`. The image is large (about 6 GB), and the first launch for
-each home prepares a dependency environment in `~/.hermes/installs` (about 670 MB),
-which takes a minute. Walkthrough: [docs/quickstart-hermes.md](docs/quickstart-hermes.md).
+`~/.hermes/config.yaml`. The image is large (about 6 GB), and every
+launch prepares a fresh dependency environment (about 670 MB), which takes a minute; it
+stays container-local on purpose, since Hermes executes it and a session must not be
+able to plant code the host's native hermes would later run. Walkthrough:
+[docs/quickstart-hermes.md](docs/quickstart-hermes.md).
 
 ### opencode
 
