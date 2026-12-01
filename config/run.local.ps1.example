@@ -52,3 +52,9 @@ $CA_CERTS = @(
 # $INSPECT = '1'      # TLS interception (mitmproxy decrypts HTTPS with a throwaway
                       # in-container CA, bodies logged); breaks TLS-pinning services; off
                       # by default for a reason
+
+# Record finished sessions on the host as queryable results: setting $SINK_DIR makes
+# every session end as if --sink <that dir> was passed (record.json + changes.patch per
+# session, index.jsonl in the base, written host-side after the container exits - see
+# run.local.sh.example). --sink <dir> overrides the base for one session:
+# $SINK_DIR = "$env:USERPROFILE\sessions"

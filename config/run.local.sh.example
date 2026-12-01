@@ -71,3 +71,10 @@ CA_CERTS=(
 # nftables firewall are dropped, any host/port is reachable (still proxied and logged).
 # --allow-internet enables it for one session; mutually exclusive with --allow-list.
 # ALLOW_INTERNET=1
+
+# Record finished sessions on the host as queryable results: setting SINK_DIR makes
+# every session end as if --sink <that dir> was passed - <SINK_DIR>/<session>/record.json
+# (git delta, exit code, timing) + changes.patch, plus a line appended to
+# <SINK_DIR>/index.jsonl, written host-side by tools/sessionlog.py after the container
+# exits. --sink <dir> overrides the base for one session. See README.md.
+# SINK_DIR="$HOME/sessions"
