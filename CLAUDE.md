@@ -31,6 +31,13 @@ package manager. Everything is a shell script or config file consumed by
   aggregates all deny events host-side and has a session triage them into a
   mergeable `suggested-allowed-domains.txt` (prompt: `config/flowallow-prompt.md`);
   it never writes the allowlist itself. Not baked into the image.
+- `doctor.py` - host-side setup check for the "why won't this start" case; reads the
+  same config `run.sh` reads, `--fix` seeds the gitignored config files, `--json` for
+  machine-readable output. Not baked into the image.
+- `tools/sessionlog.py` - host-side collector for `run.sh --sink`: records the finished
+  session (git delta, exit code, timing) after the container exits; not baked into the image.
+- `lib/seccomp-userns.json` - seccomp profile `run.sh` passes for Bash-sandbox sessions
+  (Docker's default profile plus the namespace syscalls bwrap needs).
 - `lib/windows-common.ps1` - shared PowerShell helpers.
 
 **Keep harness specifics out of `image/`, `run.sh` and `run.ps1`.** If a new harness
@@ -50,7 +57,9 @@ run.sh bash                # override the default harness command entirely
 run.sh --help              # print flags + this machine's resolved harness/mounts/network config
 run.sh --host-network      # share host network namespace (only for VPNs that block the bridge network)
 run.sh --allow-list ./extra-domains.txt   # replace the egress allowlist for one session (no rebuild)
+run.sh --allow-internet                   # full internet for one session: drops the proxy's domain/port allowlists AND the nftables firewall (any host, any port); mutually exclusive with --allow-list; ALLOW_INTERNET=1 in run.local.sh = default
 run.sh --no-bash-sandbox                  # don't start harness.conf's sandboxed_command - it's the default for harnesses that define one (claude: Claude Code's own bubblewrap Bash sandbox inside the container)
+run.sh --bash-sandbox                     # force the sandboxed_command on; refused if the harness has none (redundant where it's already on by default)
 run.sh --env-file ~/other.env             # pass a docker env file in (e.g. MCP tokens as ${VAR}); sandbox-relevant names refused
                                           # default: ~/.config/agentcontainer.env if it exists; --no-env-file / ENV_FILE=off for none
 run.sh --mount ~/data                     # add an extra bind mount for one session, rw same path both sides (repeatable)
@@ -61,12 +70,13 @@ run.sh --env NAME=VALUE                  # one variable for this session (repeat
 run.sh --loopback-socket 47823:/path.sock # 127.0.0.1:47823 in the container -> host Unix socket (image/loopback-forward.py; Linux only, not with --host-network)
 run.sh --trust-workdir                 # pre-accept the "trust this folder?" prompt for this folder: entrypoint.sh sets only that JSON flag (harness.conf `trust=<staged file>:<json path with {} for the folder>`) in the container's copy of the staged file - the file itself stays discarded; ignored with --allow-config
 run.sh -- "fix the bug"                   # `--` ends run.sh's flags: the rest goes to the harness verbatim, positional args included (entrypoint.sh strips the `--`)
-run.sh --allow-container                  # mount the HOST's docker.sock in (no nested dockerd, no privileges - off by default, root-equivalent host access; excludes --with-docker/--sysbox)
+run.sh --allow-container                  # mount the HOST's docker.sock in (no nested dockerd, no privileges - off by default, root-equivalent host access; overrides --with-docker/--sysbox with a notice: no nested dockerd that session)
 run.sh --with-docker                      # nested dockerd + privileges: sysbox-runc runtime if registered on the host, --privileged otherwise (off by default - no Docker at all otherwise)
 run.sh --sysbox                           # implies --with-docker and forces the sysbox-runc runtime (must be installed/registered on the host already)
 run.sh --allow-config                     # let the harness write its config (harness.conf `config`/`staged` entries) back to the host - read-only by default
 run.sh --proxy-logs [=PATH]               # mirror the session's proxy logs (mitmdump log + JSONL flow log) to the host (~/.local/state/agentcontainer/logs/<ts>-<harness>/, or PATH/PROXY_LOG_DIR); PROXY_LOGS=1 in run.local.sh = default, --no-proxy-logs forces off
 run.sh --inspect                          # opt-in TLS interception (mitmproxy decrypts HTTPS): entrypoint.sh lets mitmdump generate a throwaway CA, installs it into the container's trust store only, and drops the default tunnel so flows (incl. bodies, with known secret shapes redacted) are logged; breaks TLS pinning - off by default (INSPECT=1)
+run.sh --sink ~/sessions                  # record the finished session on the host: <dir>/<session>/record.json (git delta, exit code, timing) + changes.patch + index.jsonl, named by the fleet.session label when present; host-side only (tools/sessionlog.py after the container exits); SINK_DIR in run.local.sh = default
 ```
 
 **Rebuild after touching anything in `image/` or `harnesses/`, or
@@ -101,8 +111,12 @@ the host if missing, `{}` for `.json`), `owned` (absolute image paths that must 
 to `dev`: chowned to 1000:1000 by `install.sh`, re-chowned by `entrypoint.sh` only when
 the UID remap moved `dev`), `trust` (optional: `<staged file>:<json path with {} for the
 folder>` - the key `run.sh --trust-workdir` sets true, in the container's staged copy only,
-never a host mount). Parsed by `run.sh` (bash), `run.ps1`, and `entrypoint.sh`
-(only `command`, `sandboxed_command`, `owned` and `trust`, from the copy baked into
+never a host mount), `tmpfs` ($HOME-relative paths covered by a container-local tmpfs
+mount on top of the state mount: writable in the session, never reach the host, discarded
+on exit - claude uses it for `.claude/shell-snapshots`, which the harness sources in
+later Bash sessions, host runs included; `entrypoint.sh` chowns the mounts to `dev`).
+Parsed by `run.sh` (bash), `run.ps1`, and `entrypoint.sh`
+(only `command`, `sandboxed_command`, `owned`, `tmpfs` and `trust`, from the copy baked into
 `/etc/agentcontainer/`). `run.sh --env-file` passes a docker env file through and lists
 its variable names in `AGENTCONTAINER_ENV_KEYS`, which `entrypoint.sh` adds to its
 `preserve_env` list (the drop to `dev` starts from an empty environment). `--env` names
