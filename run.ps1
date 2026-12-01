@@ -86,6 +86,15 @@ function Add-MountSpec([string]$spec, [string]$origin) {
     Fail "invalid mount '$spec' ($origin) - expected host[:container][:ro], e.g. C:\data or C:\data:/data:ro"
   }
   $hostPath = Resolve-HostPath $Matches['host']
+  # UNC/network paths (\\server\share, \\wsl.localhost\...) can't be bind-mounted through
+  # Docker Desktop's file sharing - same refusal as the project directory below, but it
+  # has to fire here too: the host-part regex above doesn't reject them, so the bare-spec
+  # path only failed by accident in ConvertTo-ContainerPath and a host:container spec
+  # died inside the daemon with an opaque error.
+  if ($hostPath.StartsWith('\\')) {
+    Fail ("$hostPath is a UNC/network path ($origin). If it's inside WSL (\\wsl.localhost\...), " +
+      "open a WSL shell there and run run.sh instead - same image, native paths, much faster.")
+  }
   $target = $Matches['target']
   $mode = $Matches['mode']
   if (-not $target) { $target = ConvertTo-ContainerPath $hostPath }

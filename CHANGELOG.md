@@ -159,6 +159,12 @@ the change takes effect.
 
 ### Fixed
 
+- `run.ps1 --mount` (and `EXTRA_MOUNTS`): a UNC host path in a `host:container[:ro]`
+  spec (`--mount \\wsl.localhost\Ubuntu\home\me:/data`) passed the spec regex and the
+  `Test-Path` check, then died inside the Docker daemon with an opaque error - the
+  documented UNC refusal only fired for bare specs (by accident, via the container-path
+  translation) and for the project directory. `Add-MountSpec` now refuses any UNC host
+  part with the same wording as the project-directory refusal. No rebuild.
 - `run.ps1 --allow-config`: the harness.conf `config` entries were not mounted at all,
   so a config outside the harness's state dirs (opencode's `~\.config\opencode`) was
   simply absent from the session - it now mounts them read-write like `run.sh` does.
