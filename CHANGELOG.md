@@ -163,6 +163,11 @@ the change takes effect.
   so a config outside the harness's state dirs (opencode's `~\.config\opencode`) was
   simply absent from the session - it now mounts them read-write like `run.sh` does.
   No rebuild.
+- `image/entrypoint.sh` *(needs rebuild)*: `ALLOW_CONTAINER=1` without a Docker socket
+  actually mounted (a hand-rolled `docker run` with a stale env instead of `run.sh`)
+  died in the `stat /var/run/docker.sock` group lookup - `set -e` gave no context
+  for why the entrypoint exited. It now checks the socket is there first and
+  refuses to start with a clear error.
 
 ### Changed
 

@@ -306,6 +306,10 @@ fi
 # The docker *client* (installed for the nested case) works unmodified against either
 # socket; only the daemon side differs.
 if [ "${ALLOW_CONTAINER:-0}" = "1" ]; then
+  if [ ! -S /var/run/docker.sock ]; then
+    echo "entrypoint.sh: --allow-container: no Docker socket at /var/run/docker.sock - run.sh must bind-mount the host's socket - refusing to start" >&2
+    exit 1
+  fi
   echo "entrypoint.sh: --allow-container passed, using the HOST's Docker socket instead of a nested dockerd" >&2
   sock_gid="$(stat -c '%g' /var/run/docker.sock)"
   sock_group="$(getent group "$sock_gid" | cut -d: -f1)"
