@@ -174,6 +174,11 @@ the change takes effect.
   died in the `stat /var/run/docker.sock` group lookup - `set -e` gave no context
   for why the entrypoint exited. It now checks the socket is there first and
   refuses to start with a clear error.
+- `run.ps1` git-worktree mount: the git-dir validation checked `HEAD` and `objects`
+  but not the `refs` directory, so a git dir with a missing `refs/` mounted read-write
+  on Windows where `run.sh` warns and skips. It now requires `refs` too, and an empty
+  `<gitdir>/gitdir` back-link file no longer crashes on the null read - it degrades to
+  the same warning as `run.sh`. No rebuild.
 
 ### Changed
 

@@ -626,15 +626,21 @@ if (Test-Path -LiteralPath (Join-Path $projectDir '.git') -PathType Leaf) {
     $gitCommonDir = [IO.Path]::GetFullPath(($gitCommonDir -replace '/', '\'))
     $backLinkFile = Join-Path $wtGitDir 'gitdir'
     if (Test-Path -LiteralPath $backLinkFile -PathType Leaf) {
-      $backLink = [IO.Path]::GetFullPath(((Get-Content -LiteralPath $backLinkFile -TotalCount 1).Trim() -replace '/', '\'))
-      $ownGit = [IO.Path]::GetFullPath((Join-Path $projectDir '.git'))
-      $homeDir = [IO.Path]::GetFullPath($hostHome).TrimEnd('\') + '\'
-      $linksOk = ((Split-Path -Parent $wtGitDir) -ieq (Join-Path $gitCommonDir 'worktrees')) -and
-        ($backLink -ieq $ownGit) -and
-        (Test-Path -LiteralPath (Join-Path $gitCommonDir 'HEAD') -PathType Leaf) -and
-        (Test-Path -LiteralPath (Join-Path $gitCommonDir 'objects') -PathType Container) -and
-        (-not $gitCommonDir.StartsWith($projectDir + '\', [StringComparison]::OrdinalIgnoreCase)) -and
-        (-not $homeDir.StartsWith($gitCommonDir.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase))
+      # An empty gitdir file must degrade to the warning below (as in run.sh), not crash
+      # Trim/GetFullPath on $null under ErrorActionPreference Stop.
+      $backLinkRaw = (Get-Content -LiteralPath $backLinkFile -TotalCount 1 | Out-String).Trim()
+      if ($backLinkRaw) {
+        $backLink = [IO.Path]::GetFullPath(($backLinkRaw -replace '/', '\'))
+        $ownGit = [IO.Path]::GetFullPath((Join-Path $projectDir '.git'))
+        $homeDir = [IO.Path]::GetFullPath($hostHome).TrimEnd('\') + '\'
+        $linksOk = ((Split-Path -Parent $wtGitDir) -ieq (Join-Path $gitCommonDir 'worktrees')) -and
+          ($backLink -ieq $ownGit) -and
+          (Test-Path -LiteralPath (Join-Path $gitCommonDir 'HEAD') -PathType Leaf) -and
+          (Test-Path -LiteralPath (Join-Path $gitCommonDir 'objects') -PathType Container) -and
+          (Test-Path -LiteralPath (Join-Path $gitCommonDir 'refs') -PathType Container) -and
+          (-not $gitCommonDir.StartsWith($projectDir + '\', [StringComparison]::OrdinalIgnoreCase)) -and
+          (-not $homeDir.StartsWith($gitCommonDir.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase))
+      }
     }
   }
   if ($linksOk) {
