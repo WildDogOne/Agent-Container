@@ -13,7 +13,9 @@ Two modes, chosen by entrypoint.sh via mitmproxy's own options (not here):
     nothing to log beyond the connect.
   * --inspect: mitmdump decrypts (its CA is installed into the container's trust store).
     This addon enforces the same allowlist AND logs each flow's request + response,
-    text bodies included, with known secret headers/values redacted.
+    text bodies included, with known secret headers/values redacted. WebSocket
+    connections (mitmproxy models them as HTTP flows) get one "websocket" record per
+    upgraded connection and one "ws_message" record per message.
 
 Bodies are only held in memory when they are going to be logged. A non-text body
 (images, archives, wheels, model files, ...) is streamed straight through and logged as
@@ -23,6 +25,8 @@ only the first MAX_BODY_LOG + SCAN_MARGIN bytes kept (decompressed for gzip/defl
 the redacted log. Everything else (ordinary JSON/form/text bodies) is buffered as before,
 so the redactor can parse it. Every logged body dict carries "bytes": the body's true
 size, so a truncated "text" is still counted at full size by tools/flowlog.py.
+WebSocket messages get the same treatment: text frames through the same body redaction
+(JSON messages included), binary frames logged as a byte count only.
 
 Allowlist file format (one entry per line, `#` comments):
   example.com        exact host
@@ -317,6 +321,48 @@ class AllowInspect:
             "headers": redact_headers(flow.response.headers.items()),
             "body": self._msg_body(flow, flow.response, "resp"),
         })
+
+    def websocket_start(self, flow: http.HTTPFlow):
+        # mitmproxy 7 renamed the old websocket_handoff hook to this; it fires once
+        # the upgrade GET got its 101: the upgrade itself already passed
+        # requestheaders (allowlist) and was logged as a request/response pair; this
+        # marks the connection as an ongoing WebSocket one.
+        if not INSPECT:
+            return
+        try:
+            self._write({"ev": "websocket", "host": flow.request.host,
+                         "port": flow.request.port, "url": self._safe_url(flow.request)})
+        except Exception:
+            pass  # logging is best-effort (mirrors _write)
+
+    def websocket_message(self, flow: http.HTTPFlow):
+        # One record per WebSocket message, same body conventions as HTTP bodies:
+        # text frames through redact_body (JSON messages even get name-based
+        # redaction, and the same MAX_BODY_LOG cut), binary frames as a byte count
+        # only, like _body's "non-text" case. mitmproxy assembles fragments and
+        # appends the message to flow.websocket.messages before calling the hook,
+        # so messages[-1] is the one that just arrived; it only ever exposes TEXT
+        # and BINARY messages here (close/ping/pong stay inside its protocol layer).
+        if not INSPECT or flow.websocket is None or not flow.websocket.messages:
+            return
+        try:
+            message = flow.websocket.messages[-1]
+            if message.is_text:
+                body = redact_body(message.content, "text/plain")
+                if isinstance(body, dict):
+                    body["bytes"] = len(message.content)  # true size, like _body
+            else:
+                body = {"omitted": "binary", "bytes": len(message.content)}
+            self._write({
+                "ev": "ws_message",
+                "dir": "client" if message.from_client else "server",
+                "opcode": message.type.name.lower(),
+                "host": flow.request.host, "port": flow.request.port,
+                "url": self._safe_url(flow.request),
+                "body": body,
+            })
+        except Exception:
+            pass  # logging is best-effort (mirrors _write); never disturb the connection
 
     # ---- redaction (see redact_secrets.py) -------------------------------------
     def _query(self, query):

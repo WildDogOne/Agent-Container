@@ -156,6 +156,14 @@ the change takes effect.
   and `<dir>/config.yaml` is merged into a session copy of the shared `config.yaml`
   (mappings recursively, lists by appending, comments kept). The host's `~/.hermes` is
   untouched. Agent-Fleet uses it to enable Orca's status plugin per session.
+- `--inspect` now logs WebSocket traffic too *(needs rebuild)*: `inspect-proxy.py`
+  enforced the allowlist on WS upgrades (CONNECT + the upgrade GET) but never logged
+  the messages, so WS payloads silently bypassed the JSONL flow log. New
+  `websocket_start`/`websocket_message` hooks write one `websocket` record per
+  upgraded connection (`tools/flowlog.py` counts it like a connect) plus one
+  `ws_message` record per message - direction, opcode, and the body redacted like
+  HTTP bodies: text frames through `redact_body` (JSON messages included), binary
+  frames as a byte count only.
 
 ### Fixed
 

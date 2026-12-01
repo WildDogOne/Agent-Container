@@ -26,6 +26,11 @@ directory is merged instead (chronological, each line tagged with its session).
 
 Requests and responses are paired by (method, url) in arrival order - good enough for
 the sequential traffic a sandbox generates; unpaired ones are shown on their own.
+
+--inspect sessions also log WebSocket traffic: a "websocket" record per upgraded
+connection (counted like a connect in summary/hosts) and a "ws_message" record per
+message (direction, opcode, redacted body). ws_message records are not paired into
+flows - read them from the raw JSONL.
 """
 import argparse
 import json
@@ -177,8 +182,8 @@ def build(events):
             f["status"] = ev.get("status")
             f["resp_headers"] = ev.get("headers") or {}
             f["resp_body"] = ev.get("body")
-        elif kind == "connect":
-            connects.append(ev)
+        elif kind in ("connect", "websocket"):
+            connects.append(ev)  # WS upgrades have the same host/port shape
         elif kind == "deny":
             denies.append(ev)
     flows.sort(key=lambda f: f["t"] or 0)
