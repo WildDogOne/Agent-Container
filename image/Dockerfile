@@ -14,8 +14,8 @@ ARG DEBIAN_FRONTEND=noninteractive
 # no devcontainer.json here at all. NodeSource for a current Node, since Ubuntu 24.04's
 # own "nodejs" is 18.x/EOL and too old for npm-distributed harnesses (Claude Code needs
 # >=22); "gh" isn't in Ubuntu's default repos.
-# openssh-client (not -server): outbound git-over-SSH only - see entrypoint.sh/run.sh
-# for host ssh-agent forwarding. Nothing listens for inbound SSH in this image.
+# openssh-client (not -server): known_hosts/ssh-keyscan utility only - git-over-SSH is
+# NOT supported (:22 firewalled, agent forwarding gone by design; pushing is host-side).
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
