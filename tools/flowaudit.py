@@ -25,6 +25,10 @@ pre-computed flowlog digest, and keeps the report on the host:
                                 # The model provider's API key usually needs this (or the
                                 # standard ~/.config/agentcontainer.env): entrypoint.sh
                                 # rebuilds the container's environment from scratch.
+                                # The values reach run.sh through a temporary 0600 env
+                                # file (--env-file), not argv - argv is world-readable
+                                # via ps. That file also carries the env file run.sh
+                                # would have used anyway, so the default keeps working.
 
 `suggest` answers "what should the allowlist allow?": flowaudit aggregates every
 deny event across the session logs host-side (per host+port: denial count,
@@ -46,9 +50,11 @@ via --proxy-logs=, so an audit never audits itself. Schedule it from cron or a
 systemd timer; the state file keeps the set of audited sessions, so a plain
 `flowaudit` only covers what is new since the last run.
 
-Each run gets a directory <audit-dir>/<UTC timestamp>/ with prompt.md (exactly
-what was sent), digest.txt, run-output.txt (the opencode transcript), meta.json,
-and report.md - written by the agent in its working dir. The prompt makes the
+Each run gets a directory <audit-dir>/<UTC timestamp>/ with prompt.md (the
+complete task - argv only carries a one-line instruction to read that file,
+since argv is world-readable and the digest embeds log excerpts), digest.txt,
+run-output.txt (the opencode transcript), meta.json, and report.md - written by
+the agent in its working dir. The prompt makes the
 report's last line `VERDICT: clean|suspicious|malicious`; flowaudit's exit code
 follows it: 0 clean, 1 findings, 2 the run itself failed (so cron mail and
 systemd's OnFailure= fire on findings and on breakage alike).
@@ -65,6 +71,7 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import flowlog  # sibling tool (stdlib only) - reuse its loader and table printer
@@ -237,54 +244,136 @@ def render(template, mapping):
     return template
 
 
-def launch(audit_id, audit_dir, ns, prompt, mounts):
+# Mirrors run.sh's check_env_name: names the sandbox relies on are refused there,
+# so refuse them here too, with a clear message, before a container starts.
+ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+ENV_NAME_EXACT = {"HOME", "PATH", "USER", "SHELL", "GCONV_PATH", "PYTHONPATH",
+                  "PYTHONSTARTUP", "PERL5OPT", "PERLLIB", "INSPECT",
+                  "PROXY_LOGS", "PROXY_LOG_DIR", "ALLOW_CONTAINER",
+                  "WITH_DOCKER"}
+ENV_NAME_PREFIXES = ("SUDO_", "HOST_", "AGENTCONTAINER_", "LD_", "OPENSSL_")
+ENV_NAME_PROXY = {"http_proxy", "https_proxy", "no_proxy", "all_proxy"}
+
+
+def check_env_name(name):
+    if not ENV_NAME_RE.match(name):
+        sys.exit("error: --env %s: invalid variable name" % name)
+    if (name in ENV_NAME_EXACT or name.lower() in ENV_NAME_PROXY
+            or any(name.startswith(p) for p in ENV_NAME_PREFIXES)):
+        sys.exit("error: --env %s: reserved by the sandbox, can't be set for "
+                 "the analysis session (run.sh refuses it too)" % name)
+
+
+def inherited_env_file():
+    """The env file run.sh would pick without --env-file, in run.sh's own order
+    (ENV_FILE=off -> none; ENV_FILE; ~/.config/agentcontainer.env if it exists).
+    flowaudit's environment is inherited by run.sh, so its ENV_FILE is visible
+    here; the one case not seen is an ENV_FILE set only in config/run.local.sh."""
+    env_file = os.environ.get("ENV_FILE")
+    if env_file == "off":
+        return None
+    if env_file:
+        if not os.path.isfile(env_file):
+            sys.exit("error: ENV_FILE=%s: env file not found (run.sh would "
+                     "refuse it too)" % env_file)
+        return env_file
+    env_file = os.path.expanduser("~/.config/agentcontainer.env")
+    return env_file if os.path.isfile(env_file) else None
+
+
+def session_env_file(audit_id, env_specs):
+    """Write the --env values to a 0600 temp file and return its path: run.sh's
+    --env puts the values on its own argv, world-readable via ps/proc. The file
+    sits in AUDIT_DIR, not the audit dir - the audit dir is the session's $PWD
+    and run.sh refuses env files inside $PWD (the harness could rewrite them).
+    The env file run.sh would otherwise use is merged in first, because
+    --env-file replaces that default; the --env lines come last and docker lets
+    the last value of a key win, like -e overriding the env file before. The
+    caller unlinks the file."""
+    lines = []
+    base = inherited_env_file()
+    if base:
+        try:
+            with open(base, encoding="utf-8") as fh:
+                lines.append(fh.read().rstrip("\n"))
+        except OSError as e:
+            sys.exit("error: cannot read env file %s: %s" % (base, e))
+    for spec in env_specs:
+        name, sep, value = spec.partition("=")
+        check_env_name(name)
+        if not sep:
+            value = os.environ.get(name)
+            if value is None:
+                sys.exit("error: --env %s: %s is not set in this environment"
+                         % (spec, spec))
+        if "\n" in value:
+            sys.exit("error: --env %s: the value contains a newline, which an "
+                     "env file cannot carry" % name)
+        lines.append("%s=%s" % (name, value))
+    os.makedirs(AUDIT_DIR, exist_ok=True)
+    fd, path = tempfile.mkstemp(dir=AUDIT_DIR, prefix=".%s-" % audit_id,
+                                suffix=".env")
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines) + "\n")
+    return path
+
+
+def launch(audit_id, audit_dir, ns, mounts):
     """One headless analysis session: run.sh + opencode run, cwd=audit_dir (so
-    $PWD is the session's read-write working dir). Returns (rc, out, err, started);
-    rc None = timed out, in which case the still-running container is stopped by
-    its audit label."""
+    $PWD is the session's read-write working dir). Neither the --env values nor
+    the full prompt touch argv (argv is world-readable via ps/proc, and the
+    prompt embeds log excerpts): the caller has already written prompt.md into
+    the session's working dir and argv only carries a one-line instruction to
+    read it; the env values go through a 0600 temp file via --env-file. Returns
+    (rc, out, err, started); rc None = timed out, in which case the
+    still-running container is stopped by its audit label."""
     cmd = [RUN_SH, "--harness", "opencode",
            "--proxy-logs=%s" % os.path.join(AUDIT_DIR, "session-logs"),
            "--label", "agentcontainer.audit=%s" % audit_id]
     for m in mounts:
         cmd += ["--mount", m]
-    for spec in ns.env:
-        if "=" in spec:
-            cmd += ["--env", spec]
-        else:
-            value = os.environ.get(spec)
-            if value is None:
-                sys.exit("error: --env %s: %s is not set in this environment"
-                         % (spec, spec))
-            cmd += ["--env", "%s=%s" % (spec, value)]
+    env_file = session_env_file(audit_id, ns.env) if ns.env else None
+    if env_file:
+        cmd += ["--env-file", env_file]
     cmd += ["--", "run", "--auto", "--title", "flowaudit-%s" % audit_id]
     if ns.model:
         cmd += ["--model", ns.model]
-    cmd += [prompt]
+    cmd += ["Read %s - that file is your complete task description. Follow it "
+            "exactly and write the files it asks for into your working "
+            "directory." % os.path.join(audit_dir, "prompt.md")]
 
     started = now_utc()
     print("starting analysis session (opencode run, timeout %ds)..." % ns.timeout)
     try:
-        proc = subprocess.run(cmd, cwd=audit_dir, capture_output=True, text=True,
-                              timeout=ns.timeout)
-        rc, out, err = proc.returncode, proc.stdout or "", proc.stderr or ""
-    except subprocess.TimeoutExpired as e:
-        rc, out, err = None, "", ""
-        for part in (e.stdout, e.stderr):
-            if part:
-                out += part.decode(errors="replace") if isinstance(part, bytes) else str(part)
-        # Killing the docker client doesn't stop the container - it would sit there
-        # with the model burning tokens long past our timeout. Stop it by its label.
         try:
-            ids = subprocess.run(
-                ["docker", "ps", "-q",
-                 "--filter", "label=agentcontainer.audit=%s" % audit_id],
-                capture_output=True, text=True, timeout=30).stdout.split()
-            if ids:
-                subprocess.run(["docker", "stop"] + ids, capture_output=True,
-                               timeout=60)
-                out += "\n(flowaudit: stopped the timed-out container %s)" % " ".join(ids)
-        except (OSError, subprocess.SubprocessError):
-            pass  # best effort: no docker CLI, or the container already exited
+            proc = subprocess.run(cmd, cwd=audit_dir, capture_output=True,
+                                  text=True, timeout=ns.timeout)
+            rc, out, err = proc.returncode, proc.stdout or "", proc.stderr or ""
+        except subprocess.TimeoutExpired as e:
+            rc, out, err = None, "", ""
+            for part in (e.stdout, e.stderr):
+                if part:
+                    out += part.decode(errors="replace") if isinstance(part, bytes) else str(part)
+            # Killing the docker client doesn't stop the container - it would sit there
+            # with the model burning tokens long past our timeout. Stop it by its label.
+            try:
+                ids = subprocess.run(
+                    ["docker", "ps", "-q",
+                     "--filter", "label=agentcontainer.audit=%s" % audit_id],
+                    capture_output=True, text=True, timeout=30).stdout.split()
+                if ids:
+                    subprocess.run(["docker", "stop"] + ids, capture_output=True,
+                                   timeout=60)
+                    out += "\n(flowaudit: stopped the timed-out container %s)" % " ".join(ids)
+            except (OSError, subprocess.SubprocessError):
+                pass  # best effort: no docker CLI, or the container already exited
+    finally:
+        # the env file's values are secrets; never leave the file behind
+        if env_file:
+            try:
+                os.unlink(env_file)
+            except OSError:
+                pass
     with open(os.path.join(audit_dir, "run-output.txt"), "w", encoding="utf-8") as fh:
         if rc is None:
             fh.write("(timed out after %ds)\n%s" % (ns.timeout, out))
@@ -359,7 +448,7 @@ def cmd_audit(ns):
     mounts = ["%s:%s:ro" % (FLOWLOG, FLOWLOG_IN_CTR)]
     for _name, path in selected:
         mounts.append("%s:%s:ro" % (path, path))
-    rc, out, err, started = launch(audit_id, audit_dir, ns, prompt, mounts)
+    rc, out, err, started = launch(audit_id, audit_dir, ns, mounts)
 
     report_path = os.path.join(audit_dir, "report.md")
     verdict = None
@@ -635,7 +724,7 @@ def cmd_suggest(ns):
 
     mounts = ["%s:%s:ro" % (FLOWLOG, FLOWLOG_IN_CTR),
               "%s:%s:ro" % (LOG_DIR, LOG_DIR)]
-    rc, out, err, started = launch(audit_id, audit_dir, ns, prompt, mounts)
+    rc, out, err, started = launch(audit_id, audit_dir, ns, mounts)
 
     sug_path = os.path.join(audit_dir, "suggestions.txt")
     decisions = parse_suggestions(sug_path) if os.path.isfile(sug_path) else None
@@ -709,7 +798,8 @@ def main():
                     help="wall-clock cap for the analysis session, seconds (default 900)")
     ap.add_argument("--env", action="append", default=[], metavar="NAME[=VALUE]",
                     help="variable for the analysis session (repeatable); a bare NAME "
-                         "is read from this environment (e.g. the model API key)")
+                         "is read from this environment (e.g. the model API key); the "
+                         "values reach run.sh via a temporary 0600 env file, not argv")
     ap.add_argument("--digest-lines", type=int, default=150,
                     help="max lines per digest section fed to the model (default 150)")
     ns = ap.parse_args()

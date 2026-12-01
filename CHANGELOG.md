@@ -488,6 +488,16 @@ the change takes effect.
   add its own files but cannot unlink or rename the root-owned proxy log.
   **rebuild** (`image/entrypoint.sh`)
 
+- `tools/flowaudit.py`: the analysis session's `--env` values (typically the model API
+  key) and the full audit prompt - a digest embedding log excerpts - were passed as argv
+  to `run.sh`, world-readable to every local user via `ps`/`/proc`. The values now go
+  into a 0600 temp file beside the audit dir, passed via `--env-file` (the env file
+  `run.sh` would have used anyway is merged in, so the `~/.config/agentcontainer.env`
+  default keeps working, and the `--env` lines still win); the prompt travels on the
+  `prompt.md` the audit dir already gets, argv carrying only a one-line instruction to
+  read it. The `--env` names are now also pre-checked against run.sh's refused list
+  before a container starts. No rebuild.
+
 ### Added
 
 - `harness.conf` key `tmpfs` (space-separated, relative to `$HOME`): paths mounted as
