@@ -173,6 +173,11 @@ the change takes effect.
   documented UNC refusal only fired for bare specs (by accident, via the container-path
   translation) and for the project directory. `Add-MountSpec` now refuses any UNC host
   part with the same wording as the project-directory refusal. No rebuild.
+- `run.ps1 --allow-list` / `--ca-cert` / `--proxy-logs=<path>`: those refusals didn't
+  cover these flags - a UNC path passed `Test-Path` and died in the Docker daemon the
+  same way (or, for `--proxy-logs`, in the container-path translation). The refusal now
+  lives in `Add-Bind`, the single choke point every bind mount passes through, with the
+  flag named in the message. No rebuild.
 - `run.ps1 --allow-config`: the harness.conf `config` entries were not mounted at all,
   so a config outside the harness's state dirs (opencode's `~\.config\opencode`) was
   simply absent from the session - it now mounts them read-write like `run.sh` does.

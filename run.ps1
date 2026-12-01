@@ -64,7 +64,18 @@ function ConvertTo-ContainerPath([string]$winPath) {
 # colon-separated syntax collides with the drive letter's colon, and -v silently
 # creates a missing source as an empty directory (the root-owned ~/.claude.json
 # problem from README.md) where --mount refuses to start instead.
-function Add-Bind([string]$hostPath, [string]$target, [switch]$ReadOnly) {
+# Every host path reaching here is a Windows path that can never legitimately be a
+# UNC/network path (\\server\share, \\wsl.localhost\...), which Docker Desktop's file
+# sharing can't bind-mount - so the refusal lives here, the single choke point every
+# mount passes through (--mount/EXTRA_MOUNTS, --allow-list, --ca-cert, --proxy-logs and
+# the harness state/config mounts alike). $origin names the flag or config the path
+# came from; the harness mounts can't be UNC anyway - they derive from %USERPROFILE%,
+# and a UNC %USERPROFILE% already fails at the hostHome translation below.
+function Add-Bind([string]$hostPath, [string]$target, [string]$origin = 'bind mount', [switch]$ReadOnly) {
+  if ($hostPath.StartsWith('\\')) {
+    Fail ("$hostPath is a UNC/network path ($origin). If it's inside WSL (\\wsl.localhost\...), " +
+      "open a WSL shell there and run run.sh instead - same image, native paths, much faster.")
+  }
   if ($hostPath.Contains(',') -or $target.Contains(',')) {
     Fail "paths containing ',' can't be mounted (docker --mount syntax): $hostPath"
   }
@@ -87,10 +98,11 @@ function Add-MountSpec([string]$spec, [string]$origin) {
   }
   $hostPath = Resolve-HostPath $Matches['host']
   # UNC/network paths (\\server\share, \\wsl.localhost\...) can't be bind-mounted through
-  # Docker Desktop's file sharing - same refusal as the project directory below, but it
-  # has to fire here too: the host-part regex above doesn't reject them, so the bare-spec
-  # path only failed by accident in ConvertTo-ContainerPath and a host:container spec
-  # died inside the daemon with an opaque error.
+  # Docker Desktop's file sharing. Add-Bind refuses them for every mount now, but this
+  # check stays: a bare spec (no container path) would otherwise die in the
+  # ConvertTo-ContainerPath call below with the generic 'can't map' message, without the
+  # $origin context and the WSL hint; a host:container spec gets the identical refusal
+  # either way.
   if ($hostPath.StartsWith('\\')) {
     Fail ("$hostPath is a UNC/network path ($origin). If it's inside WSL (\\wsl.localhost\...), " +
       "open a WSL shell there and run run.sh instead - same image, native paths, much faster.")
@@ -98,7 +110,7 @@ function Add-MountSpec([string]$spec, [string]$origin) {
   $target = $Matches['target']
   $mode = $Matches['mode']
   if (-not $target) { $target = ConvertTo-ContainerPath $hostPath }
-  Add-Bind $hostPath $target -ReadOnly:($mode -eq 'ro')
+  Add-Bind $hostPath $target $origin -ReadOnly:($mode -eq 'ro')
   # See run.sh: read-write targets are passed on as AGENTCONTAINER_RW_MOUNTS so a harness
   # Bash sandbox (claude-sandboxed) can allow writes there too.
   if ($mode -ne 'ro') { $script:rwMounts.Add($target) }
@@ -715,7 +727,7 @@ if ($hostNetwork) {
 }
 
 if ($allowList) {
-  Add-Bind $allowList '/etc/agentcontainer/allowed-hosts.override.txt' -ReadOnly
+  Add-Bind $allowList '/etc/agentcontainer/allowed-hosts.override.txt' '--allow-list' -ReadOnly
 }
 if ($allowInternet) { $dockerArgs.AddRange([string[]]@('-e', 'AGENTCONTAINER_ALLOW_INTERNET=1')) }
 if ($inspect) { $dockerArgs.AddRange([string[]]@('-e', 'INSPECT=1')) }
@@ -729,10 +741,10 @@ if ($proxyLogs) {
   } catch {
     Fail "can't create the proxy log dir $proxyLogDir - if a parent of it is root-owned (an older docker run creating a missing mount source as root), repair it from a WSL/Linux shell: sudo chown -R `"`$USER `" <that parent>"
   }
-  Add-Bind $proxyLogDir '/var/log/agentcontainer'
+  Add-Bind $proxyLogDir '/var/log/agentcontainer' '--proxy-logs'
   # Also mount the base itself rw at the same path, so a run.sh started from *inside*
   # a sandbox can create its own session dir there (see run.sh).
-  Add-Bind $proxyLogBase (ConvertTo-ContainerPath $proxyLogBase)
+  Add-Bind $proxyLogBase (ConvertTo-ContainerPath $proxyLogBase) '--proxy-logs'
 }
 
 # Docker Desktop exposes its daemon socket at /var/run/docker.sock inside its VM, so the
@@ -764,7 +776,7 @@ foreach ($c in (@($CA_CERTS) + $cliCaCerts)) {
     Fail "--ca-cert file not found: $caHostPath"
   }
   $caIndex++
-  Add-Bind $caHostPath "/etc/agentcontainer/ca-certs/$caIndex-$(Split-Path -Leaf $caHostPath)" -ReadOnly
+  Add-Bind $caHostPath "/etc/agentcontainer/ca-certs/$caIndex-$(Split-Path -Leaf $caHostPath)" '--ca-cert' -ReadOnly
 }
 
 $dockerArgs.Add($image)
