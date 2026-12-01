@@ -138,9 +138,11 @@ flowchart LR
 - **Project-level settings:** `.claude/settings.json`, `.claude/settings.local.json`
   and `.mcp.json` sit in your (writable) project folder, where no mount can cover
   them - and the host's own `claude` trusts them on the next run in that folder. In the
-  default (sandboxed) session, permission rules deny in-session edits to them. With
-  `--no-bash-sandbox` they stay writable: don't have the session change the
-  project's Claude Code config there, edit it on the host instead.
+  default (sandboxed) session, permission rules deny in-session edits to them - the
+  file tools only, though: a redirect from sandboxed Bash can still rewrite them (a
+  known gap on the hardening list). With `--no-bash-sandbox` they stay fully writable:
+  don't have the session change the project's Claude Code config there, edit it on
+  the host instead.
 - **Read-only:** everything that could make the host's own `claude` run code later
   (settings with hooks, plugins, agents, commands, skills). Installing a plugin or
   changing a setting fails inside the session unless you pass `--allow-config`.
