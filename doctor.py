@@ -83,7 +83,8 @@ LOCAL_KEYS = {
 # the sandbox (proxy settings, HOME, the flags), so run.sh refuses the whole file.
 RESERVED_ENV_GLOBS = (
     "HOME", "PATH", "USER", "SHELL", "SUDO_*", "HOST_*", "AGENTCONTAINER_*", "LD_*",
-    "GCONV_PATH", "OPENSSL_*", "INSPECT", "PROXY_LOGS", "PROXY_LOG_DIR",
+    "GCONV_PATH", "OPENSSL_*", "PYTHONPATH", "PYTHONSTARTUP", "PERL5OPT", "PERLLIB",
+    "INSPECT", "PROXY_LOGS", "PROXY_LOG_DIR",
     "ALLOW_CONTAINER", "WITH_DOCKER",
 )
 RESERVED_ENV_LOWER = ("http_proxy", "https_proxy", "no_proxy", "all_proxy")
@@ -834,8 +835,8 @@ def resolve_env_file(report, section, scalars):
 
 def check_env_file(report, section, path, fix):
     """Docker env file format: KEY=value per line, a bare KEY copies it from the entry
-    point's own environment, # starts a comment. run.sh/run.ps1 exit on a bad name or a
-    reserved one, and warn about permissions and about the file inside the mounted project."""
+    point's own environment, # starts a comment. run.sh/run.ps1 exit on a bad name, a
+    reserved one, or a file inside the mounted project, and warn about permissions."""
     text = read_text(path)
     if text is None:
         report.fail(section, "can't read env file: %s" % path)
@@ -852,8 +853,8 @@ def check_env_file(report, section, path, fix):
         report.fail(section, "%s is not readable by this user" % path)
         return
     if os.path.normcase(path).startswith(os.path.normcase(os.path.abspath(os.getcwd())) + os.sep):
-        report.warn(section, "%s is inside the current directory, which is mounted into the session" % path,
-                    hint="keep it outside your projects - the harness can read and edit anything it's mounted on")
+        report.fail(section, "%s is inside the current directory, which is mounted into the session - %s refuses it" % (path, RUN_SCRIPT),
+                    hint="keep it outside your projects - the session can rewrite the file and docker feeds it to a later session's root startup phase")
     if "\r" in text:
         if IS_WINDOWS:
             hint = ("PowerShell writes files that way; %s trims the \\r when it reads the names, but docker "

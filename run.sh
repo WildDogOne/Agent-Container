@@ -146,11 +146,15 @@
 # ~/.claude.json. Without either, ~/.config/agentcontainer.env is used if it exists;
 # `--no-env-file` (or ENV_FILE=off) skips it. Names the sandbox itself relies on (proxy
 # settings, HOME, HOST_*, the flags above) are refused, so an env file can't quietly
-# switch them off. So are LD_*, GCONV_PATH and OPENSSL_*: docker hands the env file to
+# switch them off. So are LD_*, GCONV_PATH and OPENSSL_*, plus the python and perl startup
+# hooks PYTHONPATH/PYTHONSTARTUP and PERL5OPT/PERLLIB: docker hands the env file to
 # entrypoint.sh's root phase too, where the dynamic loader honours them (no setuid, so no
 # secure-execution mode) - LD_LIBRARY_PATH into the project would load agent-planted code as root.
 # Likewise OPENSSL_CONF/OPENSSL_MODULES for the openssl/update-ca-certificates calls the
-# root phase makes for --ca-cert and --inspect (a config can load an engine/provider .so).
+# root phase makes for --ca-cert and --inspect (a config can load an engine/provider .so),
+# and likewise PYTHONPATH/PYTHONSTARTUP for its python3 -P call (-P drops cwd from sys.path
+# but not PYTHONPATH) and PERL5OPT/PERLLIB for the perl c_rehash update-ca-certificates
+# shells out to.
 #
 # `--env NAME=VALUE` (consumed here, not forwarded on; repeatable) sets one variable in the
 # session, with the same name rules as --env-file (the sandbox's own names are refused) -
@@ -590,7 +594,7 @@ check_env_name() {
     exit 1
   fi
   case "$key" in
-    HOME|PATH|USER|SHELL|SUDO_*|HOST_*|AGENTCONTAINER_*|LD_*|GCONV_PATH|OPENSSL_*|INSPECT|PROXY_LOGS|PROXY_LOG_DIR|ALLOW_CONTAINER|WITH_DOCKER|[Hh][Tt][Tt][Pp]_[Pp][Rr][Oo][Xx][Yy]|[Hh][Tt][Tt][Pp][Ss]_[Pp][Rr][Oo][Xx][Yy]|[Nn][Oo]_[Pp][Rr][Oo][Xx][Yy]|[Aa][Ll][Ll]_[Pp][Rr][Oo][Xx][Yy])
+    HOME|PATH|USER|SHELL|SUDO_*|HOST_*|AGENTCONTAINER_*|LD_*|GCONV_PATH|OPENSSL_*|PYTHONPATH|PYTHONSTARTUP|PERL5OPT|PERLLIB|INSPECT|PROXY_LOGS|PROXY_LOG_DIR|ALLOW_CONTAINER|WITH_DOCKER|[Hh][Tt][Tt][Pp]_[Pp][Rr][Oo][Xx][Yy]|[Hh][Tt][Tt][Pp][Ss]_[Pp][Rr][Oo][Xx][Yy]|[Nn][Oo]_[Pp][Rr][Oo][Xx][Yy]|[Aa][Ll][Ll]_[Pp][Rr][Oo][Xx][Yy])
       echo "run.sh: $source: '$key' is reserved by the sandbox and can't be set this way" >&2
       exit 1
       ;;
@@ -602,14 +606,18 @@ if [[ -n "$env_file" ]]; then
     exit 1
   fi
   env_file="$(cd "$(dirname "$env_file")" && pwd)/$(basename "$env_file")"
-  # Warnings only: the file is the user's to place. ls instead of stat, whose flags
-  # differ between GNU and BSD/macOS; characters 5-10 are the group/other bits.
+  # The mode is a warning only: the file is the user's to place. ls instead of stat,
+  # whose flags differ between GNU and BSD/macOS; characters 5-10 are the group/other bits.
   env_file_mode="$(ls -ld "$env_file")"
   if [[ "${env_file_mode:4:6}" != "------" ]]; then
     echo "run.sh: warning: $env_file is accessible by other users - chmod 600 it" >&2
   fi
+  # Refused, not warned: $PWD is mounted rw, so the session can rewrite this file and
+  # docker then feeds it to a later session's root startup phase - see the header
+  # comment on --env-file for what that runs.
   if [[ "$env_file" == "$PWD"/* ]]; then
-    echo "run.sh: warning: $env_file is inside $PWD, which is mounted into the session - the harness can read and edit it" >&2
+    echo "run.sh: $env_file is inside $PWD, which is mounted into the session - the harness can rewrite it; keep the env file outside the project" >&2
+    exit 1
   fi
   while IFS= read -r line || [[ -n "$line" ]]; do
     line="${line%$'\r'}"

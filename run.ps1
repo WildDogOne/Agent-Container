@@ -409,7 +409,7 @@ $envKeys = New-Object System.Collections.Generic.List[string]
 # Shared by --env-file and --env: names the sandbox relies on can't be set this way.
 function Test-EnvName([string]$source, [string]$key) {
   if ($key -cnotmatch '^[A-Za-z_][A-Za-z0-9_]*$') { Fail "${source}: invalid variable name '$key'" }
-  if ($key -cmatch '^(HOME|PATH|USER|SHELL|SUDO_.*|HOST_.*|AGENTCONTAINER_.*|LD_.*|GCONV_PATH|OPENSSL_.*|INSPECT|PROXY_LOGS|PROXY_LOG_DIR|ALLOW_CONTAINER|WITH_DOCKER)$' -or
+  if ($key -cmatch '^(HOME|PATH|USER|SHELL|SUDO_.*|HOST_.*|AGENTCONTAINER_.*|LD_.*|GCONV_PATH|OPENSSL_.*|PYTHONPATH|PYTHONSTARTUP|PERL5OPT|PERLLIB|INSPECT|PROXY_LOGS|PROXY_LOG_DIR|ALLOW_CONTAINER|WITH_DOCKER)$' -or
       $key -match '^(HTTP|HTTPS|NO|ALL)_PROXY$') {
     Fail "${source}: '$key' is reserved by the sandbox and can't be set this way"
   }
@@ -417,8 +417,10 @@ function Test-EnvName([string]$source, [string]$key) {
 if ($envFile) {
   $envFile = Resolve-HostPath $envFile
   if (-not (Test-Path -LiteralPath $envFile -PathType Leaf)) { Fail "env file not found: $envFile" }
+  # Refused, not warned (see run.sh): the session can rewrite the file and docker then
+  # feeds it to a later session's root startup phase.
   if ($envFile.StartsWith($projectDir.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
-    [Console]::Error.WriteLine("run.ps1: warning: $envFile is inside $projectDir, which is mounted into the session - the harness can read and edit it")
+    Fail "$envFile is inside $projectDir, which is mounted into the session - the harness can rewrite it; keep the env file outside the project"
   }
   foreach ($line in [IO.File]::ReadAllLines($envFile)) {
     $line = $line.TrimEnd("`r")

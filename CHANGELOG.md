@@ -17,6 +17,16 @@ the change takes effect.
   print a notice and boot the session unprivileged with the host socket mounted,
   no nested `dockerd` (`--with-docker`/`--sysbox` included). No rebuild.
 
+- `--env-file`/`--env`: the refused-name list now also covers the interpreter startup
+  hooks `PYTHONPATH`, `PYTHONSTARTUP`, `PERL5OPT` and `PERLLIB` - docker hands the env
+  file to `entrypoint.sh`'s root phase too, which runs `python3 -P` (`-P` drops cwd from
+  `sys.path`, not `PYTHONPATH`) and `update-ca-certificates` (which shells out to perl's
+  `c_rehash`), so these can load agent-planted code as root just like `LD_*`/`OPENSSL_*`
+  did. And an env file inside the mounted project directory is now refused outright
+  instead of only warned about: the session can rewrite it and docker feeds the rewritten
+  file to a later session's root startup phase. `run.sh`, `run.ps1` and `doctor.py`
+  updated together. No rebuild.
+
 ### Added
 
 - **macOS is a documented host.** `build.sh`, `run.sh`, `doctor.py` and `tools/` run

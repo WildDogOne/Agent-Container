@@ -27,8 +27,8 @@ run.sh --env-file ~/secrets/other.env     # or ENV_FILE=... in config/run.local.
 run.sh --no-env-file                      # none this session (ENV_FILE=off: never)
 ```
 
-`run.sh` warns if the file is readable by other users or lies inside the mounted project
-directory, where the harness could read and edit it.
+`run.sh` warns if the file is readable by other users and refuses it if it lies inside
+the mounted project directory, where the harness could read and edit it.
 
 Expansion works in `env`, `args`, `command`, `url` and `headers`, for servers in
 `~/.claude.json` as well as `.mcp.json`. Use your own names: Claude Code leaves

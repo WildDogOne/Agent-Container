@@ -498,7 +498,7 @@ JIRA_PERSONAL_TOKEN=...
 
 `run.sh --env-file FILE` and `--no-env-file` (or `ENV_FILE=` in `config/run.local.sh`,
 `ENV_FILE=off` for never) pick a different file or none; `run.sh` warns if the file is
-world-readable or lies inside the mounted project. The variables reach Claude Code and
+world-readable and refuses it if it lies inside the mounted project. The variables reach Claude Code and
 the MCP servers it starts, but not shell commands under the Bash sandbox (the default),
 and names the sandbox itself relies on (`HTTP_PROXY` and friends, `HOME`, `HOST_*`,
 `LD_*`, `OPENSSL_*`, ...) are refused, so an env file can't quietly widen the sandbox.
