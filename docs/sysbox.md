@@ -15,9 +15,11 @@ unmodified. `run.sh --with-docker` picks it automatically when `docker info` lis
 sysbox isn't installed. `run.sh` only *selects* the runtime
 (`--runtime=sysbox-runc`); it doesn't install it.
 
-`--sysbox`/`--with-docker` can't be combined with `--allow-container`: that flag uses
-the host's daemon instead of a nested `dockerd`, so there's nothing for sysbox (or
-`--privileged`) to be for - and a host socket needs no privileges at all.
+`--sysbox`/`--with-docker` lose to `--allow-container`: that flag uses the host's
+daemon instead of a nested `dockerd`, so there's nothing for sysbox (or
+`--privileged`) to be for - and a host socket needs no privileges at all. Passing
+`--allow-container` together with either (or with a `WITH_DOCKER=1` default in
+`config/run.local.sh`) drops the nested daemon for that session, with a notice.
 
 ## Installing sysbox on the host
 

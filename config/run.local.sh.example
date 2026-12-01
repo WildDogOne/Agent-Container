@@ -38,7 +38,9 @@ CA_CERTS=(
 
 # Start every session as if --with-docker was passed: a nested Docker daemon inside the
 # container (with --privileged, or the sysbox-runc runtime if this host has it
-# registered). Without it there is no dockerd and no --privileged at all. See README.md.
+# registered). Without it there is no dockerd and no --privileged at all. A session
+# that passes --allow-container overrides the default (host socket, no nested daemon).
+# See README.md.
 # WITH_DOCKER=1
 
 # Turn the Bash sandbox off: the harness's plain `command` instead of its

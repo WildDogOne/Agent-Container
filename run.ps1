@@ -210,9 +210,6 @@ if ($allowList) {
 if ($sysbox) {
   Fail '--sysbox is not available with Docker Desktop (sysbox-runc cannot be installed into its VM). Use run.sh on a Linux host for that. For a nested Docker daemon here, pass --with-docker instead.'
 }
-if ($allowContainer -and $withDocker) {
-  Fail '--allow-container and --with-docker/--sysbox are mutually exclusive (one mounts the host''s Docker daemon, the other runs a nested one)'
-}
 
 $location = Get-Location
 if ($location.Provider.Name -ne 'FileSystem') { Fail "current location isn't a filesystem path: $location" }
@@ -269,15 +266,21 @@ if (-not $withDocker -and [string]$WITH_DOCKER -eq '1') {
   $withDocker = $true
   $withDockerSrc = '$WITH_DOCKER = 1 in run.local.ps1'
 }
+# --allow-container and a nested daemon are mutually exclusive, but --allow-container
+# on the command line is always deliberate - so it wins over --with-docker (flag or
+# run.local.ps1 default) with a notice instead of a refusal, and the session boots
+# unprivileged with the host socket (see run.sh).
+if ($allowContainer -and $withDocker) {
+  [Console]::Error.WriteLine("run.ps1: note: --allow-container overrides --with-docker ($withDockerSrc):")
+  [Console]::Error.WriteLine("no nested dockerd this session, the host's Docker socket is mounted instead")
+  $withDocker = $false
+}
 $allowInternetSrc = '--allow-internet passed'
 if (-not $allowInternet -and [string]$ALLOW_INTERNET -eq '1') {
   $allowInternet = $true
   $allowInternetSrc = '$ALLOW_INTERNET = 1 in run.local.ps1'
 }
 if ($allowList -and $allowInternet) { Fail '--allow-list and --allow-internet (or $ALLOW_INTERNET = 1 in run.local.ps1) are mutually exclusive' }
-if ($allowContainer -and $withDocker) {
-  Fail '--allow-container and --with-docker (or $WITH_DOCKER = 1 in run.local.ps1) are mutually exclusive'
-}
 
 $harnessName = $HARNESS
 if ($cliHarness) { $harnessName = $cliHarness }

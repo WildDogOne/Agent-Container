@@ -181,7 +181,7 @@ harness. They can go anywhere in the argument list:
 | `--allow-list FILE`                      | Replace the whole egress allowlist with `FILE` (same format as `allowed-domains.txt`).                                              |
 | `--allow-internet`                       | Full internet for this session: drop the domain and port allowlists AND the nftables egress firewall (proxied traffic still logged). `ALLOW_INTERNET=1` in `run.local.sh` = default. Can't be combined with `--allow-list`. |
 | `--host-network`                         | Share the host's network namespace instead of the bridge. For VPNs that block the bridge - grants access to host loopback services and skips the nftables egress firewall.      |
-| `--allow-container`                      | Mount the **host's** Docker socket instead of any nested `dockerd`. Root-equivalent, see [below](#docker-inside-the-sandbox). |
+| `--allow-container`                      | Mount the **host's** Docker socket instead of any nested `dockerd`. Root-equivalent, see [below](#docker-inside-the-sandbox). Overrides `--with-docker`/`--sysbox`, including a `WITH_DOCKER=1` default. |
 | `--with-docker`                          | Run a nested `dockerd` in the container (with `--privileged`, or sysbox if installed). Off by default, see [below](#docker-inside-the-sandbox). |
 | `--sysbox`                               | Implies `--with-docker` and forces the `sysbox-runc` runtime instead of `--privileged`. See [docs/sysbox.md](docs/sysbox.md). |
 | `--allow-config`                         | Let the harness change its config on the host. Read-only by default, see [below](#what-the-container-can-see).                      |
@@ -523,9 +523,11 @@ over your machine ([docs/windows.md](docs/windows.md), [docs/macos.md](docs/maco
 daemon, no `--privileged`). Containers you start then run on the host daemon as siblings
 of the sandbox, and they outlive it. **This is root-equivalent access to the host**:
 `docker run -v /:/host ...` is enough to get a root shell there. Only use it when you
-trust everything running inside. It can't be combined with `--with-docker`/`--sysbox`,
-and on macOS there is no host `/var/run/docker.sock` to mount, so `run.sh` refuses the
-flag there.
+trust everything running inside. Because it is always a deliberate choice, it wins
+over `--with-docker`/`--sysbox` - including a `WITH_DOCKER=1` default in
+`config/run.local.sh`: with both requested, `run.sh` drops the nested daemon for that
+session (with a notice) and mounts the host socket instead. On macOS there is no host
+`/var/run/docker.sock` to mount, so `run.sh` refuses the flag there.
 
 With the [Bash sandbox](#bash-sandbox) on, either flag also lets sandboxed shell
 commands use the socket - otherwise `docker` would be unusable in exactly the sessions

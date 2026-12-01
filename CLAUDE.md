@@ -153,8 +153,9 @@ validate an internal host's chain signed by a private root. `run.sh
 --allow-container` bind-mounts the *host's* `/var/run/docker.sock` in (and sets
 `ALLOW_CONTAINER=1` so `entrypoint.sh` skips its own nested `dockerd`, which would
 otherwise conflict on the same socket path) - off by default, since a Docker socket is
-root-equivalent access to whatever host owns it; mutually exclusive with
-`--with-docker`/`--sysbox`. Default sessions pass neither: no dockerd, no privileges.
+root-equivalent access to whatever host owns it; it overrides `--with-docker`/`--sysbox`
+(flag or a `run.local.sh` `WITH_DOCKER=1` default) with a notice: with both, no nested
+dockerd runs that session. Default sessions pass neither: no dockerd, no privileges.
 `run.sh --with-docker` sets `WITH_DOCKER=1` (entrypoint starts the nested `dockerd`) plus
 `--runtime=sysbox-runc` when `docker info` lists it, `--privileged` otherwise;
 `run.sh --sysbox` implies it and forces sysbox (https://github.com/nestybox/sysbox) -

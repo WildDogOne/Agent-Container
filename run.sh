@@ -82,9 +82,12 @@
 # exits. Off by default: a container's root-equivalent access to the host's Docker socket
 # is effectively root on the host (bind-mount any host path in, run as any UID). Only pass
 # this for a workflow that specifically needs the host daemon (e.g. driving host
-# `docker compose` services) and that you trust to run inside this sandbox. Mutually
-# exclusive with --with-docker/--sysbox (one wants the host daemon, the other a nested
-# one - combining them is almost certainly not what you meant).
+# `docker compose` services) and that you trust to run inside this sandbox. The two
+# Docker modes can't combine (one wants the host daemon, the other a nested one), and
+# --allow-container always wins: with --with-docker/--sysbox or a run.local.sh
+# WITH_DOCKER=1 default also in play, run.sh drops the nested daemon for that session
+# and says so - passing --allow-container is deliberate enough to override the
+# standing default for one session.
 #
 # `--with-docker` (consumed here, not forwarded on; WITH_DOCKER=1 in run.local.sh makes
 # it the default) starts a nested Docker daemon (dockerd) inside the container, so the
@@ -342,20 +345,8 @@ if [[ -n "$allow_list" ]]; then
   allow_list="$(cd "$(dirname "$allow_list")" && pwd)/$(basename "$allow_list")"
 fi
 
-if [[ "$allow_container" -eq 1 && ( "$with_docker" -eq 1 || "$sysbox" -eq 1 ) ]]; then
-  echo "run.sh: --allow-container and --with-docker/--sysbox are mutually exclusive" >&2
-  echo "(one mounts the host's Docker daemon, the other runs a nested one)" >&2
-  exit 1
-fi
-
 if [[ "$allow_container" -eq 1 && ! -S /var/run/docker.sock ]]; then
   echo "run.sh: --allow-container passed but /var/run/docker.sock not found on this host" >&2
-  exit 1
-fi
-
-if [[ "$sysbox" -eq 1 ]] && ! docker info --format '{{json .Runtimes}}' 2>/dev/null | grep -q sysbox-runc; then
-  echo "run.sh: --sysbox passed but the sysbox-runc runtime isn't registered with this" >&2
-  echo "host's Docker daemon. Install sysbox first: https://github.com/nestybox/sysbox" >&2
   exit 1
 fi
 
@@ -412,6 +403,26 @@ if [[ "$with_docker" -eq 0 && "$WITH_DOCKER" == 1 ]]; then
   with_docker=1
   with_docker_src="WITH_DOCKER=1 in run.local.sh"
 fi
+# --allow-container and a nested daemon are mutually exclusive, but --allow-container
+# on the command line is always deliberate - so it wins over --with-docker/--sysbox
+# (flag or run.local.sh WITH_DOCKER=1 default) with a notice instead of a refusal, and
+# the session boots unprivileged with the host socket.
+if [[ "$allow_container" -eq 1 && ( "$with_docker" -eq 1 || "$sysbox" -eq 1 ) ]]; then
+  if [[ "$sysbox" -eq 1 ]]; then
+    nested_src="--sysbox passed"
+  else
+    nested_src="$with_docker_src"
+  fi
+  echo "run.sh: note: --allow-container overrides --with-docker/--sysbox ($nested_src):" >&2
+  echo "no nested dockerd this session, the host's /var/run/docker.sock is mounted instead" >&2
+  with_docker=0
+  sysbox=0
+fi
+if [[ "$sysbox" -eq 1 ]] && ! docker info --format '{{json .Runtimes}}' 2>/dev/null | grep -q sysbox-runc; then
+  echo "run.sh: --sysbox passed but the sysbox-runc runtime isn't registered with this" >&2
+  echo "host's Docker daemon. Install sysbox first: https://github.com/nestybox/sysbox" >&2
+  exit 1
+fi
 allow_internet_src="--allow-internet passed"
 if [[ "$allow_internet" -eq 0 && "$ALLOW_INTERNET" == 1 ]]; then
   allow_internet=1
@@ -419,10 +430,6 @@ if [[ "$allow_internet" -eq 0 && "$ALLOW_INTERNET" == 1 ]]; then
 fi
 if [[ -n "$allow_list" && "$allow_internet" -eq 1 ]]; then
   echo "run.sh: --allow-list and --allow-internet (or ALLOW_INTERNET=1 in run.local.sh) are mutually exclusive" >&2
-  exit 1
-fi
-if [[ "$allow_container" -eq 1 && "$with_docker" -eq 1 ]]; then
-  echo "run.sh: --allow-container and --with-docker/--sysbox (or WITH_DOCKER=1 in run.local.sh) are mutually exclusive" >&2
   exit 1
 fi
 harness_conf_file="$script_dir/harnesses/$harness/harness.conf"
@@ -735,8 +742,10 @@ harness's login/state are mounted in; the container is removed on exit (--rm).
                     dockerd. Containers started this way run on the host daemon as
                     siblings, not nested inside the sandbox - host-visible, not cleaned up
                     when this container exits. OFF by default: this is root-equivalent
-                    access to the host. Mutually exclusive with --with-docker/--sysbox.
-                    Consumed here, never forwarded to docker/the harness.
+                    access to the host. Overrides --with-docker/--sysbox (flag or a
+                    run.local.sh WITH_DOCKER=1 default): with both, no nested dockerd
+                    runs this session, just the host socket. Consumed here, never
+                    forwarded to docker/the harness.
   --with-docker     Start a nested Docker daemon (dockerd) inside the container, so the
                     session can build/run its own containers. Needs heavy privileges, so
                     it's opt-in: without it there is no dockerd and no --privileged, and

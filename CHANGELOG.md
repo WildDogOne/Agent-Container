@@ -7,6 +7,16 @@ the change takes effect.
 
 ## Unreleased
 
+### Changed
+
+- `--allow-container` now overrides the nested-Docker flags instead of refusing the
+  combination. A `WITH_DOCKER=1` default in `config/run.local.sh` made
+  `--allow-container` unusable - the standing default and the one-shot host-socket
+  session were mutually exclusive, with no per-session escape. Passing
+  `--allow-container` is deliberate either way, so it now wins: `run.sh`/`run.ps1`
+  print a notice and boot the session unprivileged with the host socket mounted,
+  no nested `dockerd` (`--with-docker`/`--sysbox` included). No rebuild.
+
 ### Added
 
 - **macOS is a documented host.** `build.sh`, `run.sh`, `doctor.py` and `tools/` run

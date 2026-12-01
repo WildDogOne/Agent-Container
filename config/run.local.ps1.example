@@ -29,7 +29,8 @@ $CA_CERTS = @(
 # $CONTAINER_GID = '1000'
 
 # Start every session as if --with-docker was passed (nested dockerd, --privileged;
-# see run.local.sh.example):
+# see run.local.sh.example). A session that passes --allow-container overrides the
+# default (host socket, no nested daemon):
 # $WITH_DOCKER = '1'
 
 # Turn the Bash sandbox off (it's ON by default for harnesses that define a
