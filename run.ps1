@@ -524,6 +524,11 @@ Effective config on this machine:
     Write-Host "    (tmpfs $homeTarget/$entry - container-local, writable, discarded on exit)"
   }
   if ($allowConfig) {
+    foreach ($entry in $configRoPaths) {
+      if (Test-Path -LiteralPath (Get-HostHomePath $entry)) {
+        Write-Host "    $(Get-HostHomePath $entry) -> $homeTarget/$entry"
+      }
+    }
     foreach ($entry in $harnessStaged) { Write-Host "    $(Get-HostHomePath $entry) -> $homeTarget/$entry" }
   } else {
     foreach ($entry in $configRoPaths) {
@@ -639,8 +644,15 @@ if ($remapUid) {
 }
 
 # See run.sh: per-entry ro mounts nest inside the rw state mounts; staged files are
-# mounted ro and copied into the container's writable layer by entrypoint.sh.
+# mounted ro and copied into the container's writable layer by entrypoint.sh. With
+# --allow-config the config entries are still mounted, just read-write: one outside
+# every state dir (opencode's ~/.config/opencode) would otherwise not be in the
+# container at all.
 if ($allowConfig) {
+  foreach ($entry in $configRoPaths) {
+    $p = Get-HostHomePath $entry
+    if (Test-Path -LiteralPath $p) { Add-Bind $p "$homeTarget/$entry" }
+  }
   foreach ($entry in $harnessStaged) { Add-Bind (Get-HostHomePath $entry) "$homeTarget/$entry" }
 } else {
   foreach ($entry in $configRoPaths) {

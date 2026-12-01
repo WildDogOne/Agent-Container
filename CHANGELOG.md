@@ -140,6 +140,13 @@ the change takes effect.
   (mappings recursively, lists by appending, comments kept). The host's `~/.hermes` is
   untouched. Agent-Fleet uses it to enable Orca's status plugin per session.
 
+### Fixed
+
+- `run.ps1 --allow-config`: the harness.conf `config` entries were not mounted at all,
+  so a config outside the harness's state dirs (opencode's `~\.config\opencode`) was
+  simply absent from the session - it now mounts them read-write like `run.sh` does.
+  No rebuild.
+
 ### Changed
 
 - opencode harness: upgraded to **OpenCode 2** (`npm install -g @opencode/cli`; the
