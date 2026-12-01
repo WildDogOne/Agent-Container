@@ -27,6 +27,13 @@ the change takes effect.
   file to a later session's root startup phase. `run.sh`, `run.ps1` and `doctor.py`
   updated together. No rebuild.
 
+- `.gitattributes` added - `docs/windows.md`'s "Line endings" section has always
+  listed it as one of the three CRLF defenses, but the file never existed. It does
+  what the doc promises: `* text=auto eol=lf` plus `*.ps1 text eol=crlf`, so a
+  Windows checkout with `core.autocrlf=true` can no longer convert shell scripts,
+  `harness.conf` or the allowlists to CRLF before the Dockerfile's CR-strip even
+  sees them. No rebuild.
+
 ### Added
 
 - **macOS is a documented host.** `build.sh`, `run.sh`, `doctor.py` and `tools/` run

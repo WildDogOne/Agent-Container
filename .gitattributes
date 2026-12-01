@@ -1,0 +1,8 @@
+# Normalize line endings so a Windows checkout (core.autocrlf=true) can't turn
+# shell scripts, harness.conf or the proxy allowlists into CRLF before they
+# reach the Linux image. docs/windows.md "Line endings" relies on this file.
+* text=auto eol=lf
+
+# PowerShell: CRLF in the working tree (Windows-native); the index stays LF and
+# the Dockerfile strips CRs from anything copied into the image anyway.
+*.ps1 text eol=crlf
