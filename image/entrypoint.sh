@@ -483,9 +483,12 @@ if [ -n "${AGENTCONTAINER_TRUST_WORKDIR:-}" ]; then
       echo "entrypoint.sh: --trust-workdir: $trust_rel is not a harness.conf staged file - not setting the trust flag (a trust entry must name a staged file)" >&2
       continue
     fi
-    # -P: no cwd on sys.path. This runs as root with cwd = the (agent-writable) project
-    # dir, where a planted json.py would otherwise be imported by stdlib name.
-    if python3 -P - "$HOME/$trust_rel" "$trust_path" "$trust_folder" <<'TRUST_PY'
+    # -I (isolated): no cwd/script dir on sys.path, no user site-packages, and every
+    # PYTHON* variable ignored. This runs as root with cwd = the (agent-writable) project
+    # dir, where a planted json.py would otherwise be imported by stdlib name, and with
+    # the env file's variables in its environment - PYTHONPATH/PYTHONHOME pointing into
+    # the project would load agent-planted modules (-P only covered the cwd part).
+    if python3 -I - "$HOME/$trust_rel" "$trust_path" "$trust_folder" <<'TRUST_PY'
 import json, os, sys
 
 path, template, folder = sys.argv[1:4]

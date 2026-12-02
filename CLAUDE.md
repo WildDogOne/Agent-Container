@@ -123,7 +123,7 @@ its variable names in `AGENTCONTAINER_ENV_KEYS`, which `entrypoint.sh` adds to i
 join that list too, but only the env file's go in `AGENTCONTAINER_SECRET_ENV_KEYS`, which
 `claude-sandboxed` hides from Bash. Names the sandbox relies on (proxy vars,
 `HOME`, `HOST_*`, `INSPECT`, `PROXY_LOGS`, `AGENTCONTAINER_*`, ...) are refused in both run scripts, as are the loader's `LD_*`,
-`GCONV_PATH` and `OPENSSL_*` (docker gives env-file vars to `entrypoint.sh`'s root phase too, where root
+`GCONV_PATH`, `OPENSSL_*` and the interpreter hooks `PYTHONPATH`/`PYTHONHOME`/`PYTHONSTARTUP`/`PERL5OPT`/`PERLLIB` (docker gives env-file vars to `entrypoint.sh`'s root phase too, where root
 honours them - pointing one into the project would load agent-planted code as root).
 Claude's `sandboxed_command` is `harnesses/claude/claude-sandboxed`: generates
 `--settings` per session (sandbox on, unsandboxed commands off, allowlist derived from

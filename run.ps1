@@ -430,7 +430,7 @@ $envKeys = New-Object System.Collections.Generic.List[string]
 # Shared by --env-file and --env: names the sandbox relies on can't be set this way.
 function Test-EnvName([string]$source, [string]$key) {
   if ($key -cnotmatch '^[A-Za-z_][A-Za-z0-9_]*$') { Fail "${source}: invalid variable name '$key'" }
-  if ($key -cmatch '^(HOME|PATH|USER|SHELL|SUDO_.*|HOST_.*|AGENTCONTAINER_.*|LD_.*|GCONV_PATH|OPENSSL_.*|PYTHONPATH|PYTHONSTARTUP|PERL5OPT|PERLLIB|INSPECT|PROXY_LOGS|PROXY_LOG_DIR|ALLOW_CONTAINER|WITH_DOCKER)$' -or
+  if ($key -cmatch '^(HOME|PATH|USER|SHELL|SUDO_.*|HOST_.*|AGENTCONTAINER_.*|LD_.*|GCONV_PATH|OPENSSL_.*|PYTHONPATH|PYTHONHOME|PYTHONSTARTUP|PERL5OPT|PERLLIB|INSPECT|PROXY_LOGS|PROXY_LOG_DIR|ALLOW_CONTAINER|WITH_DOCKER)$' -or
       $key -match '^(HTTP|HTTPS|NO|ALL)_PROXY$') {
     Fail "${source}: '$key' is reserved by the sandbox and can't be set this way"
   }

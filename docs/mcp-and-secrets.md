@@ -39,9 +39,10 @@ The variables reach Claude Code and the MCP servers it starts. With the Bash san
 default for Claude Code), shell commands don't see them. Names the sandbox itself relies
 on (`HTTP_PROXY` and friends, `HOME`, `HOST_*`, `INSPECT`, `PROXY_LOGS`,
 `AGENTCONTAINER_*`, ...) are refused, so an env file can't quietly switch off the
-allowlist. So are the dynamic loader's `LD_*` variables, `GCONV_PATH` and `OPENSSL_*`:
-the container's startup script runs as root with the env file's variables, and e.g.
-`LD_LIBRARY_PATH` or `OPENSSL_CONF` pointing into the (agent-writable) project would
+allowlist. So are the dynamic loader's `LD_*` variables, `GCONV_PATH`, `OPENSSL_*` and
+the interpreter startup hooks `PYTHONPATH`, `PYTHONHOME`, `PYTHONSTARTUP`, `PERL5OPT`
+and `PERLLIB`: the container's startup script runs as root with the env file's
+variables, and e.g. `LD_LIBRARY_PATH`, `OPENSSL_CONF` or `PYTHONHOME` pointing into the (agent-writable) project would
 make root load a library the agent planted there.
 
 ## One-off MCP servers (Claude Code)

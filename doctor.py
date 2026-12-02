@@ -83,7 +83,8 @@ LOCAL_KEYS = {
 # the sandbox (proxy settings, HOME, the flags), so run.sh refuses the whole file.
 RESERVED_ENV_GLOBS = (
     "HOME", "PATH", "USER", "SHELL", "SUDO_*", "HOST_*", "AGENTCONTAINER_*", "LD_*",
-    "GCONV_PATH", "OPENSSL_*", "PYTHONPATH", "PYTHONSTARTUP", "PERL5OPT", "PERLLIB",
+    "GCONV_PATH", "OPENSSL_*", "PYTHONPATH", "PYTHONHOME", "PYTHONSTARTUP",
+    "PERL5OPT", "PERLLIB",
     "INSPECT", "PROXY_LOGS", "PROXY_LOG_DIR",
     "ALLOW_CONTAINER", "WITH_DOCKER",
 )

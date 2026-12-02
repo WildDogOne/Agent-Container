@@ -248,7 +248,7 @@ def render(template, mapping):
 # so refuse them here too, with a clear message, before a container starts.
 ENV_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 ENV_NAME_EXACT = {"HOME", "PATH", "USER", "SHELL", "GCONV_PATH", "PYTHONPATH",
-                  "PYTHONSTARTUP", "PERL5OPT", "PERLLIB", "INSPECT",
+                  "PYTHONHOME", "PYTHONSTARTUP", "PERL5OPT", "PERLLIB", "INSPECT",
                   "PROXY_LOGS", "PROXY_LOG_DIR", "ALLOW_CONTAINER",
                   "WITH_DOCKER"}
 ENV_NAME_PREFIXES = ("SUDO_", "HOST_", "AGENTCONTAINER_", "LD_", "OPENSSL_")
