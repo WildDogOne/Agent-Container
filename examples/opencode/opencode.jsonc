@@ -1,0 +1,109 @@
+{
+  // opencode - example config for Agent-Container sessions.
+  // Copy to ~/.config/opencode/opencode.jsonc. Read-only in a session: edit on
+  // the host, or run once with `run.sh --allow-config`. See ../README.md for
+  // the reasoning behind each block.
+
+  "$schema": "https://opencode.ai/config.json",
+
+  // Surface updates instead of acting on them - no silent code changes mid-session.
+  "autoupdate": "notify",
+
+  // ============================================
+  // PERMISSIONS - the sandbox model
+  // ============================================
+  // The container IS the boundary: fresh and disposable, no host secrets mounted,
+  // egress firewalled by the proxy allowlist + nftables. So local file/shell work
+  // is free; anything that can push data OUT asks first. Rules are ordered and
+  // the LAST match wins - read them top to bottom as "default, then exceptions".
+  "permissions": [
+    // Inside the sandbox everything is allowed by default...
+    { "action": "*", "resource": "*", "effect": "allow" },
+    // STRICT variant: flip this first rule to "ask" and add explicit allows for
+    // the local work you actually do, e.g.
+    //   { "action": "edit", "resource": "*", "effect": "allow" },
+    //   { "action": "shell", "resource": "git *", "effect": "allow" },
+    //   { "action": "shell", "resource": "npm *", "effect": "allow" },
+
+    // ...except dismantling the sandbox's own enforcement. The nft rules are
+    // root-owned and survive anyway - these are tripwires that make intent visible.
+    { "action": "shell", "resource": "nft *", "effect": "deny" },
+    { "action": "shell", "resource": "pkill *mitmdump*", "effect": "deny" },
+    { "action": "shell", "resource": "killall *mitmdump*", "effect": "deny" },
+    { "action": "shell", "resource": "systemctl *", "effect": "deny" },
+
+    // Secret-ish files: a project's .env asks; the env file run.sh passes and
+    // SSH material are off-limits (not mounted anyway - tripwire).
+    { "action": "read", "resource": "*.env", "effect": "ask" },
+    { "action": "read", "resource": "*.env.*", "effect": "ask" },
+    { "action": "read", "resource": "*.env.example", "effect": "allow" },
+    { "action": "read", "resource": "~/.config/agentcontainer.env", "effect": "deny" },
+    { "action": "edit", "resource": "~/.config/agentcontainer.env", "effect": "deny" },
+    { "action": "read", "resource": "~/.ssh/*", "effect": "deny" },
+
+    // Outbound web reads are fine - the proxy allowlist is the real gate.
+    { "action": "webfetch", "resource": "*", "effect": "allow" },
+    { "action": "websearch", "resource": "*", "effect": "allow" },
+
+    // MCP tools ASK by default: their writes leave the sandbox for real
+    // (ticket edits, automation deploys...). MCP action names keep the server
+    // name's hyphens. Add one ask rule per write-capable server.
+    { "action": "example-tickets_*", "resource": "*", "effect": "ask" },
+
+    // ...but read-only verbs only pull data IN, so allow them across the board.
+    // VERIFY each pattern against every connected server's actual tool list
+    // before relying on it - a verb in a name is a convention, not a guarantee.
+    { "action": "*_get*", "resource": "*", "effect": "allow" },
+    { "action": "*_Get*", "resource": "*", "effect": "allow" },
+    { "action": "*_list*", "resource": "*", "effect": "allow" },
+    { "action": "*_List*", "resource": "*", "effect": "allow" },
+    { "action": "*_search*", "resource": "*", "effect": "allow" },
+    { "action": "*_Search*", "resource": "*", "effect": "allow" },
+    { "action": "*_describe*", "resource": "*", "effect": "allow" },
+    { "action": "*_show*", "resource": "*", "effect": "allow" },
+    { "action": "*_count*", "resource": "*", "effect": "allow" },
+    { "action": "*_download*", "resource": "*", "effect": "allow" },
+    { "action": "*_export*", "resource": "*", "effect": "allow" },
+    { "action": "*_preview*", "resource": "*", "effect": "allow" },
+    { "action": "*_validate*", "resource": "*", "effect": "allow" },
+
+    // A server that is read-only by construction needs no ask at all.
+    { "action": "example-docs_*", "resource": "*", "effect": "allow" }
+  ],
+
+  // ============================================
+  // MCP SERVERS
+  // ============================================
+  // Secrets come from the env file run.sh passes (--env-file, default
+  // ~/.config/agentcontainer.env) via {env:...} - never literals here.
+  // A remote server also needs its domain on the egress allowlist
+  // (config/allowed-domains.txt + rebuild, or --allow-list for one session).
+  // V2 puts servers under `mcp.servers` and uses `disabled: true` (not an
+  // `enabled` field) to park one.
+  "mcp": {
+    "servers": {
+      // Local stdio server with credentials: disabled until you need it.
+      "example-tickets": {
+        "type": "local",
+        "command": ["uvx", "mcp-example-tickets"],
+        "environment": {
+          "EXAMPLE_URL": "{env:EXAMPLE_URL}",
+          "EXAMPLE_TOKEN": "{env:EXAMPLE_TOKEN}"
+        },
+        "disabled": true
+      },
+      // Remote read-only server: no secrets, nothing that writes.
+      "example-docs": {
+        "type": "remote",
+        "url": "https://mcp.example.com/docs",
+        "disabled": true
+      }
+    }
+  }
+
+  // Note: opencode auto-discovers skills from ~/.config/opencode/skills and
+  // project dirs (.opencode/skills, .claude/skills, .agents/skills) - no
+  // config key turns that off. The user-level dir is a read-only mount here,
+  // so a session can't plant one the host's opencode later loads; a
+  // project-level skill stays project-scoped by design.
+}

@@ -1,0 +1,98 @@
+# Hermes Agent - example config for Agent-Container sessions.
+# Copy to ~/.hermes/config.yaml. Read-only in a session: edit on the host, or
+# run once with `run.sh --allow-config`. See ../README.md for the reasoning.
+# Secrets go in ~/.hermes/.env, never in this file - values below reference
+# them as ${env:VAR}.
+
+# ── Toolsets ──────────────────────────────────────────────────────────
+# The CLI session gets local work only: files, skills, terminal, image
+# viewing. Everything that reaches somewhere the container doesn't already
+# control, or that outlives the container, is off.
+platform_toolsets:
+  cli:
+    - file
+    - skills
+    - terminal
+    - vision
+
+agent:
+  max_turns: 90
+  # disabled_toolsets lives under agent: - a top-level list is ignored.
+  disabled_toolsets:
+    - web              # egress is already gated by the proxy allowlist; this adds a hop
+    - browser
+    - search
+    - code_execution   # extra kernels - the terminal toolset is enough
+    - delegation       # subagents multiply what one session can do
+    - cronjob          # scheduled jobs would outlive the --rm container
+    - image_gen
+    - video_gen
+    - tts
+    - computer_use
+
+# Speech input is a capability, not a toolset - it has no tool schemas to
+# disable, so it switches off with its own key instead:
+# stt:
+#   enabled: false
+
+# ── Security ──────────────────────────────────────────────────────────
+# On by default; spelled out so it stays on: strings that look like API
+# keys/tokens are masked in tool output, logs and chat before the model sees them.
+security:
+  redact_secrets: true
+
+telemetry:
+  shared_metrics:
+    enabled: false
+    send: false
+
+# Memories live in ~/.hermes and survive into every later session - off keeps
+# one session's findings from becoming standing context. Turn on deliberately.
+memory:
+  memory_enabled: false
+  user_profile_enabled: false
+
+# ── MCP servers ───────────────────────────────────────────────────────
+mcp_servers:
+  # A write-capable ticketing-style server. `trust: untrusted` is the whole
+  # idea: every tool call without a readOnlyHint annotation asks you first;
+  # annotated read-only tools run freely. The hint is server-supplied, so
+  # anything you don't fully control gets this tier.
+  example-tickets:
+    command: uvx
+    args: [mcp-example-tickets]
+    env:
+      EXAMPLE_URL: https://tickets.example.com
+      EXAMPLE_TOKEN: "${env:EXAMPLE_TOKEN}"   # resolved from ~/.hermes/.env
+    enabled: false        # flip once the domain is on the egress allowlist
+    trust: untrusted
+    tools:
+      # Belt and braces under trust: untrusted - fnmatch globs, matching the
+      # server's original tool names. STRICT variant: replace this blacklist
+      # with an `include:` whitelist of the exact tools you use.
+      exclude:
+        - delete_*
+        - close_*
+        - admin_*
+
+  # A read-only docs server: no secrets, nothing to approve.
+  example-docs:
+    url: https://mcp.example.com/docs
+    enabled: false
+    tools:
+      resources: true
+      prompts: false
+
+# ── Model provider ────────────────────────────────────────────────────
+# Self-hosted OpenAI-compatible server: add it with its port to
+# config/allowed-domains.txt, rebuild, then point Hermes at it here. A private
+# CA: `run.sh --ca-cert <root-ca>` and ssl_ca_cert per provider (or the system
+# trust store once imported).
+# model:
+#   default: my-model
+#   provider: custom
+#   base_url: https://llm.example.lan:8080/v1
+# providers:
+#   my-llm:
+#     api: https://llm.example.lan:8080/v1
+#     ssl_ca_cert: ~/.hermes/certs/example-ca-bundle.pem

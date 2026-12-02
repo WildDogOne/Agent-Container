@@ -7,6 +7,15 @@ the change takes effect.
 
 ## Unreleased
 
+### Added
+
+- `examples/` - optional starting-point configs for the harnesses themselves
+  (`claude/settings.json`, `opencode/opencode.jsonc`, `hermes/config.yaml`):
+  permission/allowlist rules following the sandbox model - local file and shell
+  work free, sandbox-tampering denied, MCP writes asking, read-only MCP verbs
+  allowed after pattern review - plus a stricter variant per tool. Docs only:
+  nothing reads or installs them, and no rebuild.
+
 ### Changed
 
 - `--allow-container` now overrides the nested-Docker flags instead of refusing the

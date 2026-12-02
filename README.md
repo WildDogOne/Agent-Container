@@ -327,6 +327,7 @@ flowchart LR
 | [`tools/`](tools/) | Host-side helpers, not baked into the image: `flowlog.py` analyzes the `--proxy-logs` session logs; `flowaudit.py` has a headless sandbox session do a prompted security analysis of them (see [Auditing the flow logs](#auditing-the-flow-logs)); `sessionlog.py` writes the `--sink` record of a finished session (see [Recording finished sessions](#recording-finished-sessions)). |
 | `image/` | The shared sandbox: `Dockerfile`, `entrypoint.sh`, the mitmproxy egress addon and the default allowlist. Nothing harness-specific. |
 | `config/` | Your per-machine settings, see [Configuration](#configuration). |
+| [`examples/`](examples/) | Optional starting points for the tool's own config (`~/.claude/settings.json`, opencode's and Hermes's equivalents): permission rules that keep the agent free inside the sandbox but asking before anything leaves it. |
 | `lib/` | Helpers for the PowerShell scripts. |
 | `docs/` | Per-harness quickstarts, Windows/macOS and sysbox setup, and the deep dives linked below. |
 
