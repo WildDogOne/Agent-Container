@@ -20,6 +20,15 @@ $CA_CERTS = @(
   # "$env:USERPROFILE\certs\MyCorp-Root-CA.crt"
 )
 
+# Entries for the CONTAINER's /etc/hosts (docker --add-host) - names the DNS the
+# container inherits don't resolve, e.g. your own domain behind a corporate VPN. Each is
+# NAME:IP (IPv4, IPv6, or docker's 'host-gateway'). --add-host adds to these per session;
+# the domain also needs an entry in config\allowed-domains.txt to be reachable (see
+# run.local.sh.example).
+$EXTRA_HOSTS = @(
+  # 'app.home.lan:192.168.1.50'
+)
+
 # More paths (relative to %USERPROFILE%) to keep read-only unless --allow-config, on
 # top of the harness's own `config` list in harness.conf (see run.sh):
 # $EXTRA_CONFIG_RO_PATHS += '.claude/statusline.ps1'

@@ -23,6 +23,17 @@ CA_CERTS=(
   # "$HOME/certs/MyCorp-Root-CA.crt"
 )
 
+# Entries for the CONTAINER's /etc/hosts (docker --add-host): names the DNS the container
+# inherits don't resolve - e.g. a corporate VPN's DNS doesn't know your own domain served
+# by a local k8s box. Each entry is NAME:IP (IPv4, IPv6, or docker's 'host-gateway' = a
+# gateway IP of the host). --add-host adds to these per session. Name pins, not a
+# resolver, and resolution is not reachability: the domain also needs an entry in
+# config/allowed-domains.txt (with :port for non-80/443) to be reachable.
+EXTRA_HOSTS=(
+  # "app.home.lan:192.168.1.50"
+  # "api.home.lan:2001:db8::31:1"
+)
+
 # More paths (relative to $HOME) to keep read-only unless --allow-config, on top of the
 # harness's own `config` list in harness.conf - e.g. a statusline script your Claude
 # Code settings point at:

@@ -176,6 +176,7 @@ harness. They can go anywhere in the argument list:
 | `--harness NAME`                         | Run `harnesses/NAME` (image `agentcontainer:NAME`) instead of the default (`$HARNESS`, else `claude`).                                 |
 | `--mount PATH` / `--mount HOST:CTR[:ro]` | Extra bind mount. A bare path mounts read-write at the same path on both sides. Repeatable.                                         |
 | `--ca-cert FILE`                         | Import a root CA file into the container's trust store (repeatable; `CA_CERTS` in `run.local.sh` = default), so internal hosts signed by a private CA are trusted. Only the container's store changes. |
+| `--add-host NAME:IP`                     | Append an entry to the **container's** `/etc/hosts` (repeatable; `EXTRA_HOSTS` in `run.local.sh` = default), for names the DNS it inherits doesn't resolve - e.g. your own domain behind a corporate VPN. `host-gateway` = a gateway IP of the host. The domain still needs an allowlist entry. |
 | `--label KEY=VALUE`                      | Docker label on the session container (repeatable). Metadata only - lets an orchestrator such as Agent-Fleet find its sessions with `docker ps --filter label=...`. |
 | `--env NAME=VALUE`                       | Set one variable in the session (repeatable). Same name rules as `--env-file`. |
 | `--loopback-socket PORT:SOCKET`          | Forward `127.0.0.1:PORT` in the container to the host Unix socket `SOCKET` (repeatable; adds no egress). For tools that report to a fixed loopback port. Linux only, not with `--host-network`. |
@@ -397,6 +398,21 @@ own file (and rebuild) for a permanent change; for a single session use
 `--allow-list FILE` (replaces the whole list) or `--allow-internet`, which need no
 rebuild.
 
+**Names the inherited DNS doesn't know.** The container has its own `/etc/hosts` and
+`resolv.conf`: on the bridge network its resolver is Docker's embedded DNS, which forwards
+to the host's *nameservers* (behind a corporate VPN: the VPN's DNS - unless the host's
+`resolv.conf` points at a local stub like systemd-resolved's `127.0.0.53`, which a
+container can't reach, in which case Docker falls back to its own default DNS and even
+corporate names may fail). The host's hosts file
+and any host-side split-DNS setup are never consulted from inside, so a domain you run
+yourself - e.g. your own domain served by a local k8s box - doesn't resolve in the
+container even when it resolves fine on the host. Pin it container-side with
+`--add-host NAME:IP` (repeatable; `EXTRA_HOSTS` in `run.local.sh`/`run.local.ps1` for
+per-machine defaults): docker appends the entry to the container's `/etc/hosts`, which
+both the harness and the proxy honor when they resolve. `host-gateway` is a shorthand for
+a gateway IP of the host. Name pins, not a resolver - and resolution is not reachability:
+the domain still needs an allowlist entry (with `:port` for anything but 80/443).
+
 `entrypoint.sh` sets the proxy in the environment (upper- and lowercase), in apt's
 config and in git's config. **This is enforced, not just advisory.** `entrypoint.sh`
 also installs an nftables egress firewall: everything except loopback, the Docker
@@ -590,6 +606,10 @@ parents, and activates the first one it finds. Nothing creates the venv for you:
   the container to see which domain was refused, then use `--allow-list` or add it to
   `config/allowed-domains.txt`. Start with `--proxy-logs` (or `PROXY_LOGS=1` in
   `config/run.local.sh`) to keep the logs on the host after the session ends.
+- **A name resolves on the host but not in the container** (your own domain, local k8s):
+  the container never consults the host's hosts file or resolver - pin it with
+  `--add-host NAME:IP` / `EXTRA_HOSTS` (see [Network egress](#network-egress)), and add
+  the domain to the allowlist.
 - **`cache-miss` on `/reload-plugins`:** make sure you started through `run.sh`, which
   keeps `$HOME` in the container the same as on the host. A bare `docker run` doesn't.
 

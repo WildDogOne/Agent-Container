@@ -45,6 +45,18 @@
 # this container's store changes - the host's trust store is never touched. run.local.sh's
 # CA_CERTS array lists personal defaults; --ca-cert adds to them per session.
 #
+# `--add-host NAME:IP` (consumed here, not forwarded on; repeatable) appends one entry to
+# the CONTAINER's /etc/hosts (docker --add-host): NAME resolves to IP inside the session
+# even when the DNS it inherits can't resolve it - e.g. a corporate VPN's DNS knows the
+# company's domains but not your own domain served by a local k8s box. The container has
+# its own /etc/hosts and resolv.conf; the host's hosts file and resolver setup are never
+# consulted from inside, so this is the container-side fix. IP may be IPv4, IPv6, or
+# docker's `host-gateway` (a gateway IP of the host). Name pins, not a resolver: the
+# container's resolv.conf stays as it is. Resolution is not reachability - the domain
+# still needs an egress allowlist entry (allowed-domains.txt, `:port` for anything but
+# 80/443) or the proxy denies the CONNECT. run.local.sh's EXTRA_HOSTS array lists
+# personal defaults; --add-host adds to them per session.
+#
 # `--allow-internet` (consumed here, not forwarded on) drops the proxy's domain and port
 # allowlists for this one session: the mitmproxy addon skips its host/port checks, so any
 # host (bare IPs included) on any port is reachable.
@@ -204,6 +216,7 @@ cli_inspect=""      # "" = not passed, "1" = --inspect
 cli_sink_dir=""     # --sink base dir ("" = not passed; SINK_DIR in run.local.sh is the default)
 cli_mounts=()
 cli_ca_certs=()  # --ca-cert host paths (CA files to import into the container trust store)
+cli_add_hosts=() # --add-host NAME:IP (entries for the CONTAINER's /etc/hosts, docker --add-host)
 cli_labels=()    # --label key=value docker labels (e.g. for an orchestrator to find its sessions)
 cli_envs=()      # --env NAME=VALUE (single variables, same name rules as an env file)
 cli_loopback=()  # --loopback-socket PORT:SOCKET (127.0.0.1:PORT in the container -> host Unix socket)
@@ -335,6 +348,17 @@ while [[ $# -gt 0 ]]; do
       cli_ca_certs+=("$2")
       shift 2
       ;;
+    --add-host)
+      # NAME:IP - one entry for the container's /etc/hosts (docker --add-host), see the
+      # header comment. Only the first ':' separates name from address (IPv6 has more);
+      # the name/address themselves are validated in the merge below.
+      if [[ $# -lt 2 || "$2" != *:* ]]; then
+        echo "run.sh: --add-host requires a NAME:IP argument" >&2
+        exit 1
+      fi
+      cli_add_hosts+=("$2")
+      shift 2
+      ;;
     *) args+=("$1"); shift ;;
   esac
 done
@@ -365,6 +389,10 @@ EXTRA_CONFIG_RO_PATHS=()
 # at session start - see --ca-cert. run.local.sh can list personal defaults (e.g. a
 # corporate root CA) here permanently; --ca-cert adds to them per session.
 CA_CERTS=()
+# Entries for the CONTAINER's /etc/hosts (name pins for names the inherited DNS doesn't
+# resolve - see --add-host). Each is NAME:IP (IPv4, IPv6, or docker's host-gateway);
+# --add-host adds to them per session.
+EXTRA_HOSTS=()
 # Seeded from the environment so a one-off `HARNESS=x run.sh` / `CONTAINER_UID=1234
 # run.sh` works; run.local.sh can set them permanently.
 HARNESS="${HARNESS:-claude}"
@@ -666,6 +694,46 @@ if [[ -n "$loopback_ports" && "$host_network" -eq 1 ]]; then
   exit 1
 fi
 
+# --add-host / EXTRA_HOSTS: entries for the CONTAINER's /etc/hosts (docker --add-host,
+# see the header comment). Docker splits NAME:IP on the first ':', so the address may
+# contain more (IPv6); host-gateway is docker's own token for a gateway IP of the host.
+# Same name given twice: the later entry wins (CLI over run.local.sh) - two /etc/hosts
+# lines for one name would leave the resolution ambiguous, "last line wins" as elsewhere.
+all_add_hosts=()
+for entry in ${EXTRA_HOSTS[@]+"${EXTRA_HOSTS[@]}"} ${cli_add_hosts[@]+"${cli_add_hosts[@]}"}; do
+  if [[ "$entry" != *:* ]]; then
+    echo "run.sh: bad --add-host/EXTRA_HOSTS entry '$entry': expected NAME:IP" >&2
+    exit 1
+  fi
+  add_host_name="${entry%%:*}"
+  add_host_addr="${entry#*:}"
+  if ! [[ "$add_host_name" =~ ^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$ ]]; then
+    echo "run.sh: bad --add-host/EXTRA_HOSTS entry '$entry': invalid hostname '$add_host_name'" >&2
+    exit 1
+  fi
+  # docker's docs also show the bracketed IPv6 form (NAME=[2001:db8::33]): accept it and
+  # validate the bare address inside (the entry goes to docker unchanged, which takes both).
+  if [[ "$add_host_addr" == \[*\] ]]; then
+    add_host_addr="${add_host_addr#\[}"
+    add_host_addr="${add_host_addr%\]}"
+  fi
+  if [[ "$add_host_addr" != host-gateway \
+        && ! ( "$add_host_addr" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ) \
+        && ! ( "$add_host_addr" == *:* && "$add_host_addr" =~ ^[0-9A-Fa-f:.]+$ ) ]]; then
+    echo "run.sh: bad --add-host/EXTRA_HOSTS entry '$entry': '$add_host_addr' is not an IPv4/IPv6 address or host-gateway" >&2
+    exit 1
+  fi
+  # DNS names are case-insensitive, so the dedup is too (run.ps1's -eq already is): two
+  # /etc/hosts lines for one name would leave glibc's first-match lookup to decide.
+  add_host_name_lc="$(printf '%s' "$add_host_name" | tr 'A-Z' 'a-z')"
+  kept_add_hosts=()
+  for prev in ${all_add_hosts[@]+"${all_add_hosts[@]}"}; do
+    [[ "$(printf '%s' "${prev%%:*}" | tr 'A-Z' 'a-z')" == "$add_host_name_lc" ]] || kept_add_hosts+=("$prev")
+  done
+  all_add_hosts=(${kept_add_hosts[@]+"${kept_add_hosts[@]}"})
+  all_add_hosts+=("$entry")
+done
+
 # entrypoint.sh remaps dev's UID/GID (1000 in the image) to remap_uid/remap_gid, so files
 # written to the bind mounts stay owned by the host user whatever their UID. Automatic
 # unless CONTAINER_UID is set (a number, or "off"). Auto skips root (dev would become
@@ -705,6 +773,7 @@ Usage: run.sh [--harness <name>] [--host-network] [--allow-list <path> | --allow
               [--allow-container | --with-docker [--sysbox]] [--allow-config]
               [--trust-workdir]
               [--mount <path|host:container[:ro]>]... [--ca-cert <path>]...
+              [--add-host <name:ip>]...
               [--no-bash-sandbox] [--env-file <path> | --no-env-file]
               [--proxy-logs[=<path>] | --no-proxy-logs] [--inspect] [--sink <dir>]
               [--label <key=value>]... [--env <NAME=VALUE>]...
@@ -746,6 +815,18 @@ harness's login/state are mounted in; the container is removed on exit (--rm).
                     this container's store is touched, never the host's. Repeatable. Adds to
                     run.local.sh's CA_CERTS. Consumed here, never forwarded to docker/the
                     harness. **no rebuild** (runtime).
+  --add-host NAME:IP
+                    Append one entry to the CONTAINER's /etc/hosts (docker --add-host;
+                    repeatable): NAME resolves to IP inside the session even when the DNS
+                    it inherits (e.g. a corporate VPN's) doesn't know it - for services on
+                    your own domain (a local k8s box). The host's hosts file/resolver are
+                    never consulted from inside the container, so this is where the pin
+                    goes. IP may be IPv4, IPv6, or host-gateway (a gateway IP of the
+                    host). Name pins, not a resolver - and resolution is not
+                    reachability: the domain still needs an allowlist entry
+                    (allowed-domains.txt, :port for non-80/443). Adds to run.local.sh's
+                    EXTRA_HOSTS. Consumed here, turned into docker --add-host, never
+                    forwarded to the harness. **no rebuild** (runtime).
   --allow-container Bind-mount the HOST's own Docker socket in, instead of a nested
                     dockerd. Containers started this way run on the host daemon as
                     siblings, not nested inside the sandbox - host-visible, not cleaned up
@@ -911,6 +992,14 @@ EOF
     done
   else
     echo "  Extra root CAs:  none (pass --ca-cert or set CA_CERTS in run.local.sh to trust a private root)"
+  fi
+  if [[ ${#all_add_hosts[@]} -gt 0 ]]; then
+    echo "  Extra hosts:   ${#all_add_hosts[@]} entries in the container's /etc/hosts (run.local.sh EXTRA_HOSTS + --add-host):"
+    for h in "${all_add_hosts[@]}"; do
+      echo "    $h"
+    done
+  else
+    echo "  Extra hosts:   none (pass --add-host NAME:IP or set EXTRA_HOSTS in run.local.sh to pin names the inherited DNS can't resolve)"
   fi
   exit 0
 fi
@@ -1180,6 +1269,12 @@ done
 if [[ -n "$loopback_ports" ]]; then
   docker_args+=(-e "AGENTCONTAINER_LOOPBACK_PORTS=$loopback_ports")
 fi
+
+# --add-host / EXTRA_HOSTS: docker appends these to the CONTAINER's /etc/hosts (its own
+# /etc/hosts - the host's is never involved, see the header comment).
+for entry in ${all_add_hosts[@]+"${all_add_hosts[@]}"}; do
+  docker_args+=(--add-host "$entry")
+done
 
 if [[ ${#EXTRA_MOUNTS[@]} -gt 0 ]]; then
   for mount in "${EXTRA_MOUNTS[@]}"; do

@@ -65,6 +65,7 @@ run.sh --env-file ~/other.env             # pass a docker env file in (e.g. MCP 
 run.sh --mount ~/data                     # add an extra bind mount for one session, rw same path both sides (repeatable)
 run.sh --mount ~/data:/data:ro            # ...or host:container[:ro] to mount elsewhere / read-only
 run.sh --ca-cert ~/corp-root-ca.crt       # import an extra root CA into the container trust store for one session (repeatable; CA_CERTS in run.local.sh = default) - e.g. a corporate root so --inspect can validate/intercept an internal host's chain
+run.sh --add-host app.home.lan:192.168.1.50 # pin a name in the CONTAINER's /etc/hosts (repeatable; EXTRA_HOSTS in run.local.sh = default) - for names the inherited (VPN) DNS doesn't know, e.g. your own domain on local k8s; IP also takes IPv6 or host-gateway; the domain still needs an allowlist entry
 run.sh --label fleet.session=abc         # docker label on the session container (repeatable, metadata only - Agent-Fleet finds its sessions by it)
 run.sh --env NAME=VALUE                  # one variable for this session (repeatable; env-file name rules)
 run.sh --loopback-socket 47823:/path.sock # 127.0.0.1:47823 in the container -> host Unix socket (image/loopback-forward.py; Linux only, not with --host-network)

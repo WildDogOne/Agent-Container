@@ -9,6 +9,17 @@ the change takes effect.
 
 ### Added
 
+- `--add-host NAME:IP` (repeatable) and `EXTRA_HOSTS` in `config/run.local.sh` /
+  `config/run.local.ps1`: appends entries to the **container's** `/etc/hosts` via docker
+  `--add-host`, for names the DNS the container inherits doesn't resolve - e.g. a
+  corporate VPN's DNS knows the company's domains but not your own domain served by a
+  local k8s box (the host's hosts file and split-DNS setup are never consulted from
+  inside the container's network namespace). IP may be IPv4, IPv6, or docker's
+  `host-gateway`; same name twice, the later entry wins. Name pins, not a resolver: the
+  container's `resolv.conf` stays as it is, and the domain still needs an
+  `allowed-domains.txt` entry to be reachable. `run.sh`, `run.ps1` and `doctor.py`
+  updated together. No rebuild.
+
 - `examples/` - optional starting-point configs for the harnesses themselves
   (`claude/settings.json`, `opencode/opencode.jsonc`, `hermes/config.yaml`):
   permission/allowlist rules following the sandbox model - local file and shell

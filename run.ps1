@@ -137,6 +137,7 @@ $cliInspect = ''     # '' = not passed, '1' = --inspect
 $cliSinkDir = ''     # --sink base dir ('' = not passed; $SINK_DIR in run.local.ps1 is the default)
 $cliMounts = New-Object System.Collections.Generic.List[string]
 $cliCaCerts = New-Object System.Collections.Generic.List[string]
+$cliAddHosts = New-Object System.Collections.Generic.List[string]
 $cliLabels = New-Object System.Collections.Generic.List[string]
 $cliEnvs = New-Object System.Collections.Generic.List[string]
 $forward = New-Object System.Collections.Generic.List[string]
@@ -196,6 +197,13 @@ while ($i -lt $cliArgs.Count) {
       if ($i + 1 -ge $cliArgs.Count) { Fail '--ca-cert requires a host path to a CA certificate file' }
       $cliCaCerts.Add([string]$cliArgs[$i + 1]); $i += 2; continue
     }
+    '--add-host' {
+      # NAME:IP - one entry for the container's /etc/hosts (docker --add-host) - see run.sh.
+      if ($i + 1 -ge $cliArgs.Count -or -not ([string]$cliArgs[$i + 1]).Contains(':')) {
+        Fail '--add-host requires a NAME:IP argument'
+      }
+      $cliAddHosts.Add([string]$cliArgs[$i + 1]); $i += 2; continue
+    }
     '--label' {
       # Docker label on the session container (metadata only) - see run.sh.
       if ($i + 1 -ge $cliArgs.Count -or -not ([string]$cliArgs[$i + 1] -cmatch '^[A-Za-z0-9][A-Za-z0-9._/-]*=')) {
@@ -254,6 +262,10 @@ $EXTRA_CONFIG_RO_PATHS = @()
 # at session start - see --ca-cert. run.local.ps1 can list personal defaults; --ca-cert
 # adds to them per session.
 $CA_CERTS = @()
+# Entries for the CONTAINER's /etc/hosts (name pins for names the inherited DNS doesn't
+# resolve - see --add-host in run.sh). Each is NAME:IP (IPv4, IPv6, or docker's
+# host-gateway); --add-host adds to them per session.
+$EXTRA_HOSTS = @()
 $HARNESS = $env:HARNESS
 if (-not $HARNESS) { $HARNESS = 'claude' }
 $CONTAINER_UID = $env:CONTAINER_UID
@@ -479,6 +491,33 @@ if ($CONTAINER_UID -and $CONTAINER_UID -ne 'off') {
   $remapDesc = 'off (Windows host - dev stays 1000:1000)'
 }
 
+# --add-host / $EXTRA_HOSTS: entries for the CONTAINER's /etc/hosts (docker --add-host,
+# see run.sh). Only the first ':' separates name from address (IPv6 has more);
+# host-gateway is docker's own token for a gateway IP of the host. Same name given twice:
+# the later entry wins (CLI over run.local.ps1) - "last line wins", as elsewhere.
+$allAddHosts = New-Object System.Collections.Generic.List[string]
+foreach ($entry in (@($EXTRA_HOSTS) + [string[]]$cliAddHosts)) {
+  $e = [string]$entry
+  $sep = $e.IndexOf(':')
+  if ($sep -lt 0) { Fail "bad --add-host/EXTRA_HOSTS entry '$e': expected NAME:IP" }
+  $name = $e.Substring(0, $sep)
+  $addr = $e.Substring($sep + 1)
+  if ($name -notmatch '^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$') {
+    Fail "bad --add-host/EXTRA_HOSTS entry '$e': invalid hostname '$name'"
+  }
+  # docker's docs also show the bracketed IPv6 form (NAME=[2001:db8::33]): accept it,
+  # validate the bare address inside (the entry goes to docker unchanged, which takes both).
+  if ($addr.StartsWith('[') -and $addr.EndsWith(']')) { $addr = $addr.Substring(1, $addr.Length - 2) }
+  if ($addr -ne 'host-gateway' -and $addr -notmatch '^[0-9]{1,3}(\.[0-9]{1,3}){3}$' -and
+      -not ($addr.Contains(':') -and $addr -match '^[0-9A-Fa-f:.]+$')) {
+    Fail "bad --add-host/EXTRA_HOSTS entry '$e': '$addr' is not an IPv4/IPv6 address or host-gateway"
+  }
+  for ($j = $allAddHosts.Count - 1; $j -ge 0; $j--) {
+    if ($allAddHosts[$j].Substring(0, $allAddHosts[$j].IndexOf(':')) -eq $name) { $allAddHosts.RemoveAt($j) }
+  }
+  $allAddHosts.Add($e)
+}
+
 if ($showHelp) {
   if ($hostNetwork) { $netDesc = "host (--host-network passed - Docker Desktop VM's network, not Windows')" }
   else { $netDesc = 'bridge (default; pass --host-network to change)' }
@@ -504,6 +543,7 @@ if ($showHelp) {
 Usage: run.ps1 [--harness <name>] [--host-network] [--allow-list <path> | --allow-internet]
                [--allow-container | --with-docker] [--allow-config] [--trust-workdir]
                [--mount <path|host:container[:ro]>]... [--ca-cert <path>]...
+               [--add-host <name:ip>]...
                [--no-bash-sandbox] [--env-file <path> | --no-env-file]
                 [--proxy-logs[=<path>] | --no-proxy-logs] [--inspect]
                [--sink <dir>] [--label <key=value>]... [--env <NAME=VALUE>]...
@@ -576,6 +616,12 @@ Effective config on this machine:
     foreach ($c in $allCaCerts) { Write-Host "    $c" }
   } else {
     Write-Host '  Extra root CAs:  none (pass --ca-cert or set CA_CERTS in run.local.ps1 to trust a private root)'
+  }
+  if ($allAddHosts.Count -gt 0) {
+    Write-Host "  Extra hosts:   $($allAddHosts.Count) entries in the container's /etc/hosts (run.local.ps1 EXTRA_HOSTS + --add-host):"
+    foreach ($h in $allAddHosts) { Write-Host "    $h" }
+  } else {
+    Write-Host '  Extra hosts:   none (pass --add-host NAME:IP or set EXTRA_HOSTS in run.local.ps1 to pin names the inherited DNS can''t resolve)'
   }
   exit 0
 }
@@ -778,6 +824,10 @@ foreach ($c in (@($CA_CERTS) + $cliCaCerts)) {
   $caIndex++
   Add-Bind $caHostPath "/etc/agentcontainer/ca-certs/$caIndex-$(Split-Path -Leaf $caHostPath)" '--ca-cert' -ReadOnly
 }
+
+# --add-host / EXTRA_HOSTS: docker appends these to the CONTAINER's /etc/hosts (its own
+# /etc/hosts - the Windows host's is never involved, see run.sh).
+foreach ($h in $allAddHosts) { $dockerArgs.AddRange([string[]]@('--add-host', $h)) }
 
 $dockerArgs.Add($image)
 $dockerArgs.AddRange($forward)

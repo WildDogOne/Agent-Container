@@ -73,7 +73,7 @@ HARNESS_KEYS = ("command", "sandboxed_command", "state", "tmpfs", "config", "sta
 # config/run.local.sh.example: the settings run.sh looks for. An uppercase assignment
 # outside this list is a typo that silently does nothing.
 LOCAL_KEYS = {
-    "HARNESS", "EXTRA_MOUNTS", "EXTRA_CONFIG_RO_PATHS", "CA_CERTS", "CONTAINER_UID",
+    "HARNESS", "EXTRA_MOUNTS", "EXTRA_CONFIG_RO_PATHS", "CA_CERTS", "EXTRA_HOSTS", "CONTAINER_UID",
     "CONTAINER_GID", "ENV_FILE", "WITH_DOCKER", "BASH_SANDBOX", "PROXY_LOGS",
     "PROXY_LOG_DIR", "INSPECT", "ALLOW_INTERNET", "SINK_DIR",
     "SQUID_LOGS", "SQUID_LOG_DIR",  # deprecated names, warned about separately
@@ -94,7 +94,7 @@ RESERVED_ENV_LOWER = ("http_proxy", "https_proxy", "no_proxy", "all_proxy")
 # sandbox unset first), then dumped as TAB-separated lines so Python can report what a
 # session on this machine would get by default.
 LOCAL_SH_PROLOGUE = """
-EXTRA_MOUNTS=(); EXTRA_CONFIG_RO_PATHS=(); CA_CERTS=()
+EXTRA_MOUNTS=(); EXTRA_CONFIG_RO_PATHS=(); CA_CERTS=(); EXTRA_HOSTS=()
 HARNESS="${HARNESS:-}"; CONTAINER_UID="${CONTAINER_UID:-}"; CONTAINER_GID="${CONTAINER_GID:-}"
 ENV_FILE="${ENV_FILE:-}"
 unset WITH_DOCKER BASH_SANDBOX PROXY_LOGS PROXY_LOG_DIR INSPECT SQUID_LOGS SQUID_LOG_DIR
@@ -109,7 +109,7 @@ for k in HARNESS CONTAINER_UID CONTAINER_GID ENV_FILE WITH_DOCKER BASH_SANDBOX P
          PROXY_LOG_DIR INSPECT ALLOW_INTERNET SINK_DIR; do
   printf 'V\\t%s\\t%s\\n' "$k" "${!k}"
 done
-for a in EXTRA_MOUNTS EXTRA_CONFIG_RO_PATHS CA_CERTS; do
+for a in EXTRA_MOUNTS EXTRA_CONFIG_RO_PATHS CA_CERTS EXTRA_HOSTS; do
   eval "arr=(\\"\\${$a[@]}\\")"
   for v in "${arr[@]}"; do printf 'L\\t%s\\t%s\\n' "$a" "$v"; done
 done
@@ -547,7 +547,7 @@ def sysbox_finding(report, section):
 # TAB-separated lines so Python can report what a Windows session would get by default.
 LOCAL_PS1_PROLOGUE = """
 $ErrorActionPreference = 'Stop'
-$EXTRA_MOUNTS = @(); $EXTRA_CONFIG_RO_PATHS = @(); $CA_CERTS = @()
+$EXTRA_MOUNTS = @(); $EXTRA_CONFIG_RO_PATHS = @(); $CA_CERTS = @(); $EXTRA_HOSTS = @()
 $HARNESS = $env:HARNESS; $CONTAINER_UID = $env:CONTAINER_UID; $CONTAINER_GID = $env:CONTAINER_GID
 $ENV_FILE = $env:ENV_FILE
 $WITH_DOCKER = $null; $BASH_SANDBOX = $null; $PROXY_LOGS = $null; $PROXY_LOG_DIR = $null
@@ -559,7 +559,7 @@ foreach ($k in 'HARNESS','CONTAINER_UID','CONTAINER_GID','ENV_FILE','WITH_DOCKER
                 'PROXY_LOGS','PROXY_LOG_DIR','INSPECT','ALLOW_INTERNET','SINK_DIR') {
   Write-Output ("V`t" + $k + "`t" + [string](Get-Variable -Name $k -ValueOnly -ErrorAction SilentlyContinue))
 }
-foreach ($a in 'EXTRA_MOUNTS','EXTRA_CONFIG_RO_PATHS','CA_CERTS') {
+foreach ($a in 'EXTRA_MOUNTS','EXTRA_CONFIG_RO_PATHS','CA_CERTS','EXTRA_HOSTS') {
   foreach ($v in @(Get-Variable -Name $a -ValueOnly -ErrorAction SilentlyContinue)) {
     if ($null -ne $v) { Write-Output ("L`t" + $a + "`t" + [string]$v) }
   }
@@ -738,6 +738,8 @@ def check_local_settings(report, section, settings):
                     report.ok(section, "EXTRA_CONFIG_RO_PATHS: %s (read-only unless --allow-config)" % target)
                 else:
                     report.note(section, "EXTRA_CONFIG_RO_PATHS entry doesn't exist: %s (skipped)" % target)
+            elif name == "EXTRA_HOSTS":
+                check_add_host(report, section, value)
 
     for name in ("PROXY_LOG_DIR", "SINK_DIR"):
         value = scalars.get(name, "")
@@ -802,6 +804,29 @@ def check_mount_spec_windows(report, section, spec):
         report.fail(section, "EXTRA_MOUNTS entry '%s' has no container path, and '%s' can't be translated into one"
                     % (spec, source),
                     hint="only drive-letter paths map themselves (C:\\data -> /c/data); add ':/container' - docs/windows.md")
+
+
+def check_add_host(report, section, spec):
+    """EXTRA_HOSTS entries go straight into `docker run --add-host`: NAME:IP (the
+    container's /etc/hosts; IPv6 addresses carry more ':', host-gateway is docker's own
+    token). Same name/address rules as run.sh's merge, which refuses a bad entry."""
+    name, sep, addr = spec.partition(":")
+    if not sep:
+        report.fail(section, "EXTRA_HOSTS entry '%s' isn't NAME:IP - %s refuses it" % (spec, RUN_SCRIPT),
+                    hint="e.g. app.home.lan:192.168.1.50, or app.home.lan:host-gateway for a service on the host")
+        return
+    if not re.match(r"^[A-Za-z0-9]([A-Za-z0-9._-]*[A-Za-z0-9])?$", name):
+        report.fail(section, "EXTRA_HOSTS entry '%s' has an invalid hostname - %s refuses it" % (spec, RUN_SCRIPT))
+        return
+    if addr.startswith("[") and addr.endswith("]"):
+        addr = addr[1:-1]  # docker also accepts the bracketed IPv6 form: NAME=[2001:db8::33]
+    if (addr != "host-gateway"
+          and not re.match(r"^[0-9]{1,3}(\.[0-9]{1,3}){3}$", addr)
+          and not (":" in addr and re.match(r"^[0-9A-Fa-f:.]+$", addr))):
+        report.fail(section, "EXTRA_HOSTS entry '%s': '%s' is not an IPv4/IPv6 address or host-gateway - %s refuses it"
+                    % (spec, addr, RUN_SCRIPT))
+    else:
+        report.ok(section, "EXTRA_HOSTS: %s (entry in the container's /etc/hosts; the domain still needs an allowlist entry)" % spec)
 
 
 # --- docker env file ---------------------------------------------------------------
