@@ -28,10 +28,17 @@ cd ~/path/to/some-project
 - **No `--sysbox`.** Sysbox can't be installed into Docker Desktop's VM, so
   `--with-docker` always falls back to `--privileged`. That's privileged inside Docker
   Desktop's VM, not over macOS itself.
-- **`--allow-container` refuses to start.** `run.sh` checks for `/var/run/docker.sock`,
-  which doesn't exist on a Mac (Docker Desktop's CLI socket is
-  `~/.docker/run/docker.sock`) - and a mounted daemon socket would be the VM's daemon,
-  not one on macOS. Use `--with-docker` for a nested daemon instead.
+- **`--allow-container` needs one Docker Desktop setting.** `run.sh` checks for
+  `/var/run/docker.sock`, which Docker Desktop doesn't create by default on a Mac - its
+  macOS-side CLI socket is `~/.docker/run/docker.sock`, and that one can't be
+  bind-mounted: it's a proxy into the VM, and bind mounts are resolved where the daemon
+  runs (inside the VM). Enable **Settings -> Advanced -> "Allow the default Docker
+  socket to be used"** and Desktop keeps a `/var/run/docker.sock` symlink; the
+  canonical path is special-cased by Docker Desktop, which then mounts **the VM's own
+  daemon socket** into the container. So the flag works, but note what it means here:
+  root-equivalent access to the VM and every container in it (plus the file-shared
+  paths), not over macOS itself. Without that setting, `run.sh` refuses the flag and
+  says so; `--with-docker` is the no-settings-needed alternative.
 - **`--loopback-socket` is Linux-only.** A Unix socket on the macOS filesystem can't be
   bind-mounted into the VM, so there is nothing for `image/loopback-forward.py` to
   connect to.

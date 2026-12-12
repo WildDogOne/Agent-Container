@@ -545,8 +545,10 @@ of the sandbox, and they outlive it. **This is root-equivalent access to the hos
 trust everything running inside. Because it is always a deliberate choice, it wins
 over `--with-docker`/`--sysbox` - including a `WITH_DOCKER=1` default in
 `config/run.local.sh`: with both requested, `run.sh` drops the nested daemon for that
-session (with a notice) and mounts the host socket instead. On macOS there is no host
-`/var/run/docker.sock` to mount, so `run.sh` refuses the flag there.
+session (with a notice) and mounts the host socket instead. On macOS the flag works only
+after enabling Docker Desktop's "Allow the default Docker socket to be used" setting, and
+what it mounts is the VM's daemon, not a daemon on macOS
+([docs/macos.md](docs/macos.md)).
 
 With the [Bash sandbox](#bash-sandbox) on, either flag also lets sandboxed shell
 commands use the socket - otherwise `docker` would be unusable in exactly the sessions

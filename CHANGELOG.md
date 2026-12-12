@@ -29,6 +29,15 @@ the change takes effect.
 
 ### Changed
 
+- `run.sh --allow-container` on macOS: the missing-socket refusal now explains the
+  Docker Desktop situation instead of just naming a path that never exists there by
+  default - `~/.docker/run/docker.sock` is a proxy a container can't bind-mount, and
+  enabling "Allow the default Docker socket to be used" makes the canonical
+  `/var/run/docker.sock` check pass, with Docker Desktop mounting its VM's own daemon
+  socket for the flag (root-equivalent over the VM, not over macOS). `docs/macos.md`
+  and `README.md` corrected to match: the flag works on a Mac with that setting, it
+  was never fundamentally impossible. No rebuild.
+
 - `--allow-container` now overrides the nested-Docker flags instead of refusing the
   combination. A `WITH_DOCKER=1` default in `config/run.local.sh` made
   `--allow-container` unusable - the standing default and the one-shot host-socket
@@ -66,8 +75,9 @@ the change takes effect.
   unchanged on the Mac and the container runs in Docker Desktop's Linux VM. `README.md`
   Requirements and the new `docs/macos.md` say what differs there: Docker Desktop only
   shares `/Users`, `/Volumes`, `/private` and `/tmp` with its VM, sysbox can't be
-  installed into that VM, `--allow-container` refuses (a Mac has no host
-  `/var/run/docker.sock`), `--loopback-socket` is Linux-only, and `--host-network`
+  installed into that VM, `--allow-container` needs Docker Desktop's "Allow the default
+  Docker socket to be used" setting (the flag then mounts the VM's daemon socket, not one
+  on macOS), `--loopback-socket` is Linux-only, and `--host-network`
   shares the VM's namespace while skipping the nftables firewall. `doctor.py` no longer
   calls Darwin an unsupported host: it reports the host plus those VM caveats, phrases a
   daemon that isn't answering for Docker Desktop (no `systemctl`, no `docker` group),
