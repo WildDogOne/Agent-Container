@@ -20,3 +20,4 @@ config/flowaudit-prompt.md
 config/flowallow-prompt.md
 .test-tmp
 docs/hardening-plan.md
+*~lock*
