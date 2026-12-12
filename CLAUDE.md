@@ -148,8 +148,9 @@ its own path via `BASH_SOURCE`, so it works as a shell alias from anywhere). Res
 harness (`--harness` > `$HARNESS` from env/`config/run.local.sh` > `claude`), reads its
 `harness.conf`, checks the image exists. Mounts `$PWD` (at the same absolute path) and
 the harness's `state`/`config`/`staged` paths at their host `$HOME` paths into a fresh
-`--rm` container. No SSH agent forwarding - git-over-SSH is unsupported by design
-(outbound :22 is firewalled; pushing is a host-side operation). Config is read-only by default because those files run with full
+`--rm` container. No SSH agent forwarding - git-over-SSH works only through the proxy
+(entrypoint.sh pins ssh to it via a system `ProxyCommand`; a target needs an allowlist
+entry opened for `:22`, e.g. `github.com:22`; direct outbound :22 stays firewalled). Config is read-only by default because those files run with full
 access on the host the next time the harness runs natively, so writing them = sandbox
 escape. `EXTRA_CONFIG_RO_PATHS` in `config/run.local.sh` extends the ro list. No
 whole-home mount, no persistent container. `config/run.local.sh` (gitignored) is sourced
@@ -236,7 +237,10 @@ advisory: `entrypoint.sh` (as root, before the drop) installs an nftables output
 table `inet agentcfgr` - loopback, docker0/br-*, established/related, `agentproxy` and (only with `--with-docker`, for the nested dockerd) skuid root
 pass (mitmdump runs as the unprivileged `agentproxy` system user, via `setpriv` + `env -i` so
 env-file variables never reach it); everything else (dev included) is rejected, closing the
-`curl --noproxy`/raw-socket/resolve-then-connect and :22 bypasses. Needs `--cap-add
+`curl --noproxy`/raw-socket/resolve-then-connect and direct-:22 bypasses (ssh is pinned
+to the proxy by a system `ProxyCommand` entrypoint.sh writes to
+`/etc/ssh/ssh_config.d/agentcontainer.conf`, tunneling CONNECT through the addon, which
+allowlists/logs it; keys are mounted in by the user). Needs `--cap-add
 NET_ADMIN` (added by both run scripts unless `--host-network`, when the whole firewall is
 skipped so it can't touch the host's ruleset; `--allow-internet` also skips it, and the
 addon then skips its domain/port checks via `AGENTCONTAINER_ALLOW_INTERNET`); fatal if

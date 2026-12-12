@@ -337,8 +337,9 @@ fi
 # resolution) may originate traffic directly; everyone else (dev and everything it spawns) is limited
 # to loopback (the proxy, dev servers), the docker0/br-* bridges (port-published nested
 # containers), and replies to allowed flows.
-# Everything else is rejected - outbound :22 included: git-over-SSH is not
-# supported in the sandbox, pushing is a host-side operation.
+# Everything else is rejected - direct outbound :22 included: ssh reaches the
+# network only through the proxy (see the ssh config below), so the allowlist
+# gates git-over-SSH like any other target.
 # Needs NET_ADMIN in the container (run.sh adds --cap-add NET_ADMIN; it is
 # netns-scoped, and dev has no sudo to pick it up). Skipped with --host-network
 # (the rules would land in the HOST's ruleset) and --allow-internet (unrestricted
@@ -389,6 +390,44 @@ Acquire::https::Proxy "http://127.0.0.1:3128";
 EOF
 git config --system http.proxy "http://127.0.0.1:3128"
 git config --system https.proxy "http://127.0.0.1:3128"
+
+# SSH egress, same reasoning as the apt/git pinning above: the firewall rejects
+# direct :22, so ssh can only reach the network through the proxy - pin it
+# there system-wide instead of relying on the user's ssh config (which the
+# container doesn't have, and which system config's first-match-wins would
+# outrank anyway). mitmproxy tunnels CONNECT host:22 as raw TCP; the addon
+# allowlists the connect by domain and port (an allowlist entry like
+# `github.com:22` is what opens it) and logs it like every other flow. SSH
+# itself stays end-to-end encrypted - the helper only relays bytes. Keys are
+# the user's: mount them in with run.sh --mount (same path both sides works -
+# see the IdentityFile lines below).
+# localhost/loopback bypass the proxy: ssh to a nested container's published
+# port on 127.0.0.1 or a local tunnel never involves egress (bridge-IP targets
+# like 172.17.x are not exempted - they need an allowlist entry like anything else).
+mkdir -p /etc/ssh/ssh_config.d
+if ! grep -qs 'ssh_config\.d' /etc/ssh/ssh_config; then
+  # Ubuntu's openssh-client ships the Include line; keep the pin working even on
+  # an ssh_config that lacks it. Appending is fine in practice: Ubuntu's
+  # ssh_config carries no active single-value options that could outrank it.
+  echo 'Include /etc/ssh/ssh_config.d/*.conf' >> /etc/ssh/ssh_config
+fi
+cat <<EOF > /etc/ssh/ssh_config.d/agentcontainer.conf
+# Written by entrypoint.sh on every start - all SSH egress goes through the
+# loopback egress proxy; the target needs an allowlist entry opened for :22.
+Host localhost localhost.localdomain 127.0.0.1 ::1
+  ProxyCommand none
+Host *
+  # ssh's default identity list AND its config-file tilde expansion both use
+  # the passwd home (/home/dev), not the session \$HOME entrypoint.sh repoints
+  # to HOST_HOME - so a key mounted at the conventional same-path-as-host
+  # location under \$HOME/.ssh would never be offered. Pin the common default
+  # names at the absolute session home instead (no-ops when absent; -i still
+  # overrides).
+  IdentityFile ${HOST_HOME:-/home/dev}/.ssh/id_ed25519
+  IdentityFile ${HOST_HOME:-/home/dev}/.ssh/id_ecdsa
+  IdentityFile ${HOST_HOME:-/home/dev}/.ssh/id_rsa
+  ProxyCommand /usr/bin/python3 /usr/local/lib/agentcontainer/ssh-proxy-connect.py %h %p
+EOF
 
 # run.sh mounts the harness's state/config (e.g. ~/.claude) at the host's own $HOME
 # path (see run.sh for why) and passes that path through as HOST_HOME. dev's own

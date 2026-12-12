@@ -417,8 +417,8 @@ the domain still needs an allowlist entry (with `:port` for anything but 80/443)
 config and in git's config. **This is enforced, not just advisory.** `entrypoint.sh`
 also installs an nftables egress firewall: everything except loopback, the Docker
 bridges and replies to allowed flows is rejected for the `dev` user, so a tool that
-ignores proxy settings (`curl --noproxy`, raw sockets) or tries outbound port 22 (no
-git-over-SSH: pushing stays a host-side operation) simply can't reach the network.
+ignores proxy settings (`curl --noproxy`, raw sockets) or tries direct outbound port 22
+simply can't reach the network.
 Only the proxy's `agentproxy` user and root (a `--with-docker` nested daemon) originate
 traffic directly; `run.sh` adds `--cap-add NET_ADMIN`, scoped to the container's own
 network namespace. The firewall is skipped by `--allow-internet` (unrestricted egress is
@@ -426,6 +426,17 @@ its point) and by `--host-network` (the rules would land in the host's ruleset).
 Traffic from *nested* containers (with `--with-docker`) goes through the nested daemon,
 not this allowlist. For Claude Code, the [Bash sandbox](#bash-sandbox) (on by default)
 adds the harness's own network/filesystem restrictions on top.
+
+**SSH/git-over-SSH.** `entrypoint.sh` pins ssh system-wide to the proxy: every ssh
+connection (git included) runs through a `ProxyCommand` that sends an HTTP CONNECT to
+the loopback mitmproxy, which allowlists it by domain and port and logs it like every
+other flow. SSH stays end-to-end encrypted - the proxy only tunnels bytes. A target is
+reachable once its allowlist entry opens port 22: add e.g. `github.com:22` to
+`config/allowed-domains.txt` (rebuild) or use `--allow-list`. You supply the key:
+mount it with `run.sh --mount ~/.ssh/id_ed25519:<same path>:ro`, and known_hosts is
+per-container - mount one, or let ssh accept the host key interactively. There is still
+no SSH agent forwarding, and ssh to loopback addresses (a nested container's
+published port on 127.0.0.1) bypasses the proxy.
 
 Every proxied flow - allowed and blocked - is logged inside the container: mitmdump's
 log at `/tmp/mitmdump.log` (read it with `tail` when something fails to download) and

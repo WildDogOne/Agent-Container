@@ -14,8 +14,9 @@ ARG DEBIAN_FRONTEND=noninteractive
 # no devcontainer.json here at all. NodeSource for a current Node, since Ubuntu 24.04's
 # own "nodejs" is 18.x/EOL and too old for npm-distributed harnesses (Claude Code needs
 # >=22); "gh" isn't in Ubuntu's default repos.
-# openssh-client (not -server): known_hosts/ssh-keyscan utility only - git-over-SSH is
-# NOT supported (:22 firewalled, agent forwarding gone by design; pushing is host-side).
+# openssh-client (not -server): ssh/git-over-SSH works only through the egress
+# proxy (entrypoint.sh pins it; allowlist entries like `github.com:22` open a
+# target); direct :22 stays firewalled, agent forwarding gone by design.
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
@@ -181,9 +182,9 @@ RUN cat /tmp/domains/*.txt | sed 's/\r$//; s/#.*//; s/[[:space:]]//g' | grep -v 
 # core.autocrlf=true, or a gitignored file saved in Notepad, would otherwise give the
 # allowlist "example.com\r" entries and the shell scripts a "/bin/sh\r" interpreter.
 # .gitattributes covers tracked files; the per-COPY seds also cover the personal ones.
-COPY image/inspect-proxy.py image/redact_secrets.py image/loopback-forward.py /usr/local/lib/agentcontainer/
+COPY image/inspect-proxy.py image/redact_secrets.py image/loopback-forward.py image/ssh-proxy-connect.py /usr/local/lib/agentcontainer/
 RUN sed -i 's/\r$//' /usr/local/lib/agentcontainer/inspect-proxy.py /usr/local/lib/agentcontainer/redact_secrets.py \
-      /usr/local/lib/agentcontainer/loopback-forward.py
+      /usr/local/lib/agentcontainer/loopback-forward.py /usr/local/lib/agentcontainer/ssh-proxy-connect.py
 COPY image/entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN sed -i 's/\r$//' /usr/local/bin/entrypoint.sh && chmod +x /usr/local/bin/entrypoint.sh
 

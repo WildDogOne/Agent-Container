@@ -162,11 +162,14 @@ Three things it answers differently here on purpose:
 - **No UID/GID remap.** Windows has no UIDs, and Docker Desktop lets any container user
   write to mounted Windows folders. To force a remap anyway, set `CONTAINER_UID` and
   `CONTAINER_GID`.
-- **No git-over-SSH.** SSH agent forwarding was removed from both ports by design
-  (outbound :22 is firewalled in the container; pushing is a host-side operation) -
-  and the Windows OpenSSH agent is a named pipe, which couldn't be mounted into a
-  Linux container anyway. Inside the container, use HTTPS remotes with `gh auth
-  login`.
+- **git-over-SSH goes through the proxy.** SSH agent forwarding was removed from both
+  ports by design - the Windows OpenSSH agent is a named pipe, which couldn't be
+  mounted into a Linux container anyway - but ssh itself works: direct outbound :22 is
+  firewalled, and entrypoint.sh pins ssh to the loopback proxy (ProxyCommand CONNECT),
+  so a target needs an allowlist entry opened for `:22` (rebuild, or `--allow-list`)
+  and the key mounted in with `--mount` (Windows paths map as elsewhere; mind file
+  permissions on NTFS mounts). HTTPS remotes with `gh auth login` remain the
+  zero-setup path.
 - **No `--sysbox`.** Sysbox can't be installed in Docker Desktop's VM, so `--with-docker`
   always uses `--privileged` there. That's privileged inside Docker Desktop's VM, not
   over Windows itself.

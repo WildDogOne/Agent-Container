@@ -9,6 +9,21 @@ the change takes effect.
 
 ### Added
 
+- **git-over-SSH through the proxy** (**rebuild**): direct outbound :22 stays firewalled,
+  but `entrypoint.sh` now writes a system ssh config (`/etc/ssh/ssh_config.d/agentcontainer.conf`) pinning every non-loopback ssh connection to the loopback
+  egress proxy via a `ProxyCommand` helper (`image/ssh-proxy-connect.py`: HTTP CONNECT +
+  raw relay). The mitmproxy addon already allowlisted CONNECTs by host and port, so SSH
+  enforcement is unchanged - a target becomes reachable once an allowlist entry opens
+  port 22 for it (`github.com:22`; ports are global, the domain check still applies) -
+  and each connect is logged like any other flow. SSH stays end-to-end encrypted (the
+  proxy tunnels bytes; `--inspect` can't and needn't decrypt it). Keys and known_hosts
+  are the user's: mount them in with `run.sh --mount <key>:<same path>:ro` (the
+  generated ssh config adds `IdentityFile ~/.ssh/id_{ed25519,ecdsa,rsa}` so a key
+  at the session `$HOME` is offered - ssh's default identity list would otherwise
+  only look in the passwd home `/home/dev`). ssh to loopback addresses (a nested
+  container's published port on 127.0.0.1) bypasses the proxy. No new flags;
+  no `run.sh`/`run.ps1` change.
+
 - `--add-host NAME:IP` (repeatable) and `EXTRA_HOSTS` in `config/run.local.sh` /
   `config/run.local.ps1`: appends entries to the **container's** `/etc/hosts` via docker
   `--add-host`, for names the DNS the container inherits doesn't resolve - e.g. a

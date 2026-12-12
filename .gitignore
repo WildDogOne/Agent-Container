@@ -18,6 +18,8 @@ config/allowed-domains.txt
 config/extra-setup.sh
 config/flowaudit-prompt.md
 config/flowallow-prompt.md
+config/*-ed25519
+config/*-ed25519.pub
 .test-tmp
 docs/hardening-plan.md
 *~lock*

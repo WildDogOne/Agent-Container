@@ -44,9 +44,11 @@ cd ~/path/to/some-project
   matters for paths the container creates itself.
 - **Speed.** Mounted macOS folders go through a file-sharing layer that is slow on large
   trees, such as `node_modules` or `.venv`.
-- **No git-over-SSH.** Same as on every host: outbound :22 is firewalled in the
-  container and pushing is a host-side operation. Inside the container, use HTTPS
-  remotes with `gh auth login`.
+- **git-over-SSH goes through the proxy.** Same as on every host: direct outbound :22
+  is firewalled in the container, and entrypoint.sh pins ssh to the loopback proxy
+  (ProxyCommand CONNECT), so a target needs an allowlist entry opened for `:22`
+  (rebuild, or `--allow-list`) and a mounted key. HTTPS remotes with `gh auth login`
+  remain the zero-setup path.
 
 ## Claude's Bash sandbox
 
