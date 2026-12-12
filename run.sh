@@ -374,7 +374,19 @@ if [[ -n "$allow_list" ]]; then
 fi
 
 if [[ "$allow_container" -eq 1 && ! -S /var/run/docker.sock ]]; then
-  echo "run.sh: --allow-container passed but /var/run/docker.sock not found on this host" >&2
+  if [[ "$(uname -s)" == "Darwin" ]]; then
+    # Docker Desktop's macOS-side socket (~/.docker/run/docker.sock) is a proxy the VM
+    # can't bind-mount, so the flag only works via the canonical path, which Desktop
+    # creates on demand from Settings -> Advanced.
+    echo "run.sh: --allow-container passed but no Docker socket at /var/run/docker.sock on this Mac." >&2
+    echo "Docker Desktop only exposes that path when 'Allow the default Docker socket to be used'" >&2
+    echo "is enabled under Settings -> Advanced (its ~/.docker/run/docker.sock is a proxy the" >&2
+    echo "container can't mount; with the setting on, Docker Desktop mounts its VM's own daemon" >&2
+    echo "socket in instead - root-equivalent over the VM, not over macOS). Enable that and" >&2
+    echo "rerun, or use --with-docker for a nested daemon instead." >&2
+  else
+    echo "run.sh: --allow-container passed but /var/run/docker.sock not found on this host" >&2
+  fi
   exit 1
 fi
 
